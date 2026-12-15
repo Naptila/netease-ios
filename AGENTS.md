@@ -75,7 +75,7 @@ Guidelines for AI coding agents working on `netease-ios`.
 
 4. **Classic Mode Scope & Transport Rules**
    - Classic Mode stays strictly iOS-only (`IOS_CLIENT_TYPE = 2`, `DEFAULT_LOGIN_TYPE = 1`); never add per-game hardcoding or app-picker pre-filtering. Read `game_id` dynamically from `gameContextInfo` during `/prepare`.
-   - Manual transport & compatibility toggles (`STANDARD` vs `SAF_MEDIA`, `nonEmptyToken`, `rememberAccount`) with no auto-fallback; SAF grants restricted to `com.android.externalstorage.documents` (`primary:Android/media` or `primary:Android/media/<pkg>`); delete only recorded `ntes_mpay_<32hex>.tmp` URIs; pass resolved primary-storage filesystem paths (never `content://` or hardcoded `/storage/emulated/0`).
+   - Automatic transport recommendation from selected game component metadata in Classic Mode only; recommend `STANDARD` when the bridge and cache provider appear available, `SAF_MEDIA` only when the bridge is available and the provider is absent. Unknown/restricted detection requires manual confirmation; a known missing/restricted bridge blocks preparation. Preserve manual per-game overrides, existing compatibility toggles (`nonEmptyToken`, `rememberAccount`), and no auto-fallback; metadata is not a guarantee of runtime access; SAF grants restricted to `com.android.externalstorage.documents` (`primary:Android/media` or `primary:Android/media/<pkg>`); delete only recorded `ntes_mpay_<32hex>.tmp` URIs; pass resolved primary-storage filesystem paths (never `content://` or hardcoded `/storage/emulated/0`).
    - Only treat explicit `errCode == 0` as SDK-confirmed (`submitted`); treat missing callbacks as `unconfirmed`.
 
 5. **UX & Implementation Guardrails**
