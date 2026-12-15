@@ -1,0 +1,901 @@
+package me.naptila.neteaseios.channel.provider
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Base64
+import me.naptila.neteaseios.channel.ChannelConfig
+import me.naptila.neteaseios.channel.ChannelSession
+import me.naptila.neteaseios.channel.ChannelStore
+import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.net.ChannelHttp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
+import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+
+internal object OppoChannelProvider {
+    const val LOGIN_URL = "https://muc.heytap.com/account-external-sdk/login"
+    const val WEBVIEW_UA =
+        "Mozilla/5.0 (Linux; Android 12.0.0; MI=8 Build/V417IR; wv) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/101.0.4951.61 " +
+            "Safari/537.36 DayNight/0 ColorOSVersion/ language/zh languageTag/zh-CN " +
+            "locale/zh_CN timeZone/Asia/Shanghai model/MI appPackageName/com.heytap.htms " +
+            "appVersion/2012701 foldMode/ largeScreen/false displayWidth/1600 displayHeight/864 " +
+            "realScreenWidth/1600 realScreenHeight/900 navHeight/72 isThird/1 X-BusinessSystem/other " +
+            "hardwareType/Mobile isMagicWindow/0 isTalkBackState/0 JSBridge/2 ClientType/UserCenter " +
+            "usercenter/2.1.27_efe796d_250819_outgoing_dom_f91d222_250808 WebFitMethod/1 switchHost/1 " +
+            "localstorageEncrypt/1 deepThemeColor/rgba(0,189,19,1.0) themeColor/rgba(0,189,19,1.0) " +
+            "isPanel/0 regionCode/CN Business/account"
+
+    private const val PKG_ACCOUNT_SDK = "com.oplus.account.open.sdk"
+    private const val PKG_HOST = "com.heytap.htms"
+    private const val APP_VERSION = 2012701
+    private const val APP_VERSION_STR = "2012701"
+    private const val BIZK = "3cd48b0c781835478b0a1783a9eff0c9"
+    private const val BIZK_SECRET = "6CyfIPKEDKF0RIR3fdtFsQ=="
+    private const val BIZ_APP_KEY = "cd73441423364d90a6ac6fe2bc727542"
+    private const val APP_ID = "31288517"
+    private const val PKG_NAME_SIGN = "00e7ec6745698936072925f64fc2a3e8"
+    private const val OPEN_ACCOUNT_BASE = "https://uc-client-cn.heytapmobi.com"
+    private const val AUTH_VERIFY_BASE = "https://client-uc.heytapmobi.com"
+    private const val GAMESDK_BASE = "https://isdk.heytapmobi.com"
+
+    private const val SIGN2_OAK = "a78b923440df20ce"
+    private const val SIGN2_SALT = "a31cfccd172003e00f5ac59c95387a3b"
+    private const val RSA_BLOB_STORENEW =
+        "STORENEW" +
+            "MIICeAIBADANBgkqhkiG9w0BAQEFAASCAmIwggJeAgEAAoGBANYFY/UJGSzhIhpx6YM5KJ9yRHc7YeURxzb9tDvJvMfENHlnP3DtVkOIjERbpsSd76fjtZnMWY60TpGLGyrNkvuV40L15JQhHAo9yURpPQoI0eg3SLFmTEI/MUiPRCwfwYf2deqKKlsmMSysYYHX9JiGzQuWiYZaawxprSuiqDGvAgMBAAECgYEAtQ0QV00gGABISljNMy5aeDBBTSBWG2OjxJhxLRbndZM81OsMFysgC7dq+bUS6ke1YrDWgsoFhRxxTtx/2gDYciGp/c/h0Td5pGw7T9W6zo2xWI5oh1WyTnn0Xj17O9CmOk4fFDpJ6bapL+fyDy7gkEUChJ9+p66WSAlsfUhJ2TECQQD5sFWMGE2IiEuz4fIPaDrNSTHeFQQr/ZpZ7VzB2tcG7GyZRx5YORbZmX1jR7l3H4F98MgqCGs88w6FKnCpxDK3AkEA225CphAcfyiH0ShlZxEXBgIYt3V8nQuc/g2KJtiV6eeFkxmOMHbVTPGkARvt5VoPYEjwPTg43oqTDJVtlWagyQJBAOvEeJLno9aHNExvznyD4/pR4hec6qqLNgMyIYMfHCl6d3UodVvC1HO1/nMPl+4GvuRnxuoBtxj/PTe7AlUbYPMCQQDOkf4sVv58tqslO+I6JNyHy3F5RCELtuMUR6rG5x46FLqqwGQbO8ORq+m5IZHTV/Uhr4h6GXNwDQRh1EpVW0gBAkAp/v3tPI1riz6UuG0I6uf5er26yl5evPyPrjrD299L4Qy/1EIunayC7JYcSGlR01+EDYYgwUkec+QgrRC/NstV"
+
+    private val rsqCounter = AtomicInteger((System.currentTimeMillis() / 1000L % 100000L).toInt())
+
+    internal data class OppoDeviceState(
+        val guidUuid: String,
+        val vaid: String,
+        val udid: String,
+        val deviceId: String,
+    ) {
+        val guid: String get() = "$PKG_HOST$guidUuid"
+    }
+
+    internal fun ensureDevice(context: Context, gameKey: String, deviceIdOverride: String = ""): OppoDeviceState {
+        val prev = ChannelStore.loadDeviceJson(context, gameKey, "oppo")
+        val guidUuid = prev.optString("guidUuid").ifBlank { UUID.randomUUID().toString().replace("-", "") }
+        val vaid = prev.optString("vaid").takeIf { it.matches(Regex("^\\d{8}[0-9a-f]{32}$")) }
+            ?: (SimpleDateFormat("yyMMddHH", Locale.US).format(Date()) + guidUuid.take(32))
+        val udid = prev.optString("udid").ifBlank { ChannelHttp.randomHex(32) }
+        val devId = deviceIdOverride.ifBlank { prev.optString("deviceId") }
+
+        if (prev.optString("guidUuid").isBlank() || prev.optString("vaid").isBlank() || devId != prev.optString("deviceId")) {
+            val saved = JSONObject().apply {
+                put("guidUuid", guidUuid)
+                put("vaid", vaid)
+                put("udid", udid)
+                put("deviceId", devId)
+            }
+            ChannelStore.saveDeviceJson(context, gameKey, "oppo", saved)
+        }
+        return OppoDeviceState(guidUuid = guidUuid, vaid = vaid, udid = udid, deviceId = devId)
+    }
+
+    private fun jsonToBase64(obj: JSONObject): String =
+        Base64.encodeToString(obj.toString().toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+
+    fun buildVipHeaders(dev: OppoDeviceState): MutableMap<String, String> {
+        val rawXDevice = JSONObject().put("wd", 1600).put("ht", 900).put("devicetype", "Mobile")
+        val rawXApp = JSONObject().apply {
+            put("ucVersion", 0)
+            put("ucPackage", "")
+            put("acVersion", 200202)
+            put("acPackage", PKG_ACCOUNT_SDK)
+            put("payVersion", 0)
+            put("appPackage", PKG_HOST)
+            put("deviceId", dev.deviceId)
+            put("appVersion", APP_VERSION)
+            put("instantVersion", "")
+            put("hostPackage", PKG_HOST)
+            put("hostVersion", APP_VERSION)
+            put("fromHT", "true")
+            put("overseaClient", "false")
+            put("foldMode", "")
+        }
+        val rawXContext = JSONObject().apply {
+            put("country", "CN")
+            put("maskRegion", "CN")
+            put("timeZone", "Asia/Shanghai")
+            put("locale", "zh_CN")
+        }
+        val rawXSdk = JSONObject().apply {
+            put("sdkName", "UCBasic")
+            put("sdkBuildTime", "2024-01-16 14:58:22")
+            put("sdkVersionName", "2.0.8")
+            put("headerRevisedVersion", 1)
+        }
+        val rawXSys = JSONObject().apply {
+            put("romVersion", "0")
+            put("osVersion", "12.0.0")
+            put("androidVersion", "31")
+            put("osVersionCode", "31")
+            put("osBuildTime", 1752315442000L)
+            put("uid", "0")
+            put("utype", "P")
+            put("betaEnv", false)
+            put("rpname", "dipper")
+            put("rotaver", "0")
+            put("guid", dev.guid)
+        }
+        val rawXSystem = JSONObject().apply {
+            put("uid", "0")
+            put("usn", "")
+            put("utype", "P")
+            put("rpname", "dipper")
+            put("rotaver", "0")
+        }
+        val rawXDeviceInfo = JSONObject().apply {
+            put("model", "MI")
+            put("ht", 900)
+            put("wd", 1600)
+            put("brand", "Xiaomi")
+            put("hardwareType", "Mobile")
+            put("nfc", false)
+            put("lsd", false)
+        }
+        val emptySec = JSONObject().apply {
+            put("imei", "")
+            put("imei1", "")
+            put("mac", "")
+            put("serialNum", "")
+            put("serial", "")
+            put("wifissid", "")
+            put("hasPermission", false)
+            put("deviceName", "")
+            put("marketName", "")
+        }.toString()
+
+        return linkedMapOf(
+            "Ext-App" to "/$APP_VERSION_STR/$PKG_HOST",
+            "Ext-Instant-Version" to "",
+            "Ext-Mobile" to "//${dev.deviceId}/1/CN",
+            "Ext-System" to "MI/12.0.0/2/Xiaomi//CHINA+MOBILE/200202/",
+            "X-APP" to ChannelHttp.quoteStrict(rawXApp.toString()),
+            "X-BIZ-PACKAGE" to PKG_HOST,
+            "X-BIZ-VERSION" to "2.1.27_efe796d_250819_outgoing_dom",
+            "X-BusinessSystem" to "other",
+            "X-Client-Country" to "CN",
+            "X-Client-Device" to dev.deviceId,
+            "X-Client-GUID" to dev.guid,
+            "X-Client-HTOSVersion" to "0",
+            "X-Client-Locale" to "zh_CN",
+            "X-Client-Timezone" to "Asia/Shanghai",
+            "X-Client-package" to PKG_ACCOUNT_SDK,
+            "X-Context" to ChannelHttp.quoteStrict(rawXContext.toString()),
+            "X-Device" to jsonToBase64(rawXDevice),
+            "X-Device-Info" to ChannelHttp.quoteStrict(rawXDeviceInfo.toString()),
+            "X-From-HT" to "true",
+            "X-Op-Upgrade" to "true",
+            "X-SDK" to ChannelHttp.quoteStrict(rawXSdk.toString()),
+            "X-SDK-TYPE" to "open",
+            "X-SDK-VERSION" to "2.2.2",
+            "X-Safety" to emptySec,
+            "X-Security" to emptySec,
+            "X-Sys" to ChannelHttp.quoteStrict(rawXSys.toString()),
+            "X-Sys-TalkBackState" to "false",
+            "X-System" to jsonToBase64(rawXSystem),
+            "accept-language" to "zh-CN",
+        )
+    }
+
+    fun buildMockMethodResult(method: String, dev: OppoDeviceState): JSONObject {
+        fun ok(data: JSONObject) = JSONObject().put("code", 0).put("msg", "success!").put("data", data)
+        return when (method) {
+            "accountExternalSdk.getSDKConfig" -> ok(
+                JSONObject().apply {
+                    put("bizk", BIZK)
+                    put("brand", "other")
+                    put("business", PKG_HOST)
+                    put("country", "CN")
+                    put(
+                        "envInfo",
+                        JSONObject().apply {
+                            put("appId", APP_ID)
+                            put("deviceId", dev.deviceId)
+                            put("envParam", "")
+                            put("pkgName", PKG_ACCOUNT_SDK)
+                            put("pkgNameSign", PKG_NAME_SIGN)
+                        }.toString(),
+                    )
+                },
+            )
+            "vip.getClientContext" -> ok(
+                JSONObject().apply {
+                    put("ColorOsVersion", "0")
+                    put("GUID", dev.guid)
+                    put("appVersion", 0)
+                    put("buzRegion", "")
+                    put("deviceId", dev.guid)
+                    put("deviceRegion", "CN")
+                    put("fromPackageName", PKG_HOST)
+                    put("isHTExp", false)
+                    put("language", "zh")
+                    put("languageTag", "zh-CN")
+                    put("locale", "zh_CN")
+                    put("model", "MI")
+                    put("openId", dev.guid)
+                    put("packagename", PKG_HOST)
+                    put("payApkVersionCode", 0)
+                    put("romBuildDisplay", "V417IR release-keys")
+                    put("timeZone", "Asia/Shanghai")
+                },
+            )
+            "account.getCurrentDomain" -> ok(JSONObject().put("domain", OPEN_ACCOUNT_BASE))
+            "vip.reportWebLog", "vip.setClientTitle" -> ok(JSONObject())
+            "accountExternalSdk.getSupportThirdLoginTypes" -> ok(JSONObject().put("loginTypes", "[]"))
+            "accountExternalSdk.isOpLogin" -> JSONObject().put("code", 5999).put("msg", "handleJsApi failed! exception").put("data", JSONObject())
+            "account.getClientHeader", "vip.setTitle" -> JSONObject().put("code", 1).put("msg", "unsupported operation!").put("data", JSONObject())
+            "vip.getToken" -> ok(
+                JSONObject().apply {
+                    put("accountName", "")
+                    put("classifyByAge", "")
+                    put("country", "")
+                    put("ssoid", "")
+                    put("ssoid_s", "")
+                    put("token", "")
+                    put("token_s", "")
+                },
+            )
+            "vip.getHeaderJson" -> {
+                val h = JSONObject()
+                for ((k, v) in buildVipHeaders(dev)) h.put(k, v)
+                ok(h)
+            }
+            else -> JSONObject().put("code", -1).put("msg", "unknown method").put("data", JSONObject())
+        }
+    }
+
+    private fun buildEnvParamMinimal(): String {
+        val nowMs = System.currentTimeMillis()
+        val upMs = SystemClock.elapsedRealtime()
+        val payload = JSONObject().apply {
+            put(
+                "SysInfo",
+                JSONObject().apply {
+                    put("osVersion", "V10.0.11.0")
+                    put("romVersion", "V417IR release-keys")
+                    put("apiVersion", 31)
+                    put("secVersion", "2018-10-01")
+                    put("bootloaderVersion", "unknown")
+                    put("usbStatus", false)
+                    put("curTime", nowMs)
+                    put("upTime", upMs)
+                    put("activeTime", upMs)
+                },
+            )
+            put(
+                "DevInfo",
+                JSONObject().apply {
+                    put("buildID", "1.0.0.0")
+                    put("model", "MI")
+                    put("product", "dipper")
+                    put("brand", "Xiaomi")
+                    put("hwName", "Xiaomi")
+                    put("platform", "phone")
+                },
+            )
+            put(
+                "NetInfo",
+                JSONObject().apply {
+                    put("networkType", "")
+                    put("cellIP", "")
+                    put("isVpn", false)
+                    put("vpnIP", "")
+                },
+            )
+            put(
+                "EnvInfo",
+                JSONObject().apply {
+                    put("isRoot", false)
+                    put("isVirtual", false)
+                    put("vmApp", "")
+                    put("hookFrame", false)
+                    put("hookMethods", false)
+                    put("isFileExist", false)
+                    put("OSisDebuggable", false)
+                    put("roSecure", 1)
+                },
+            )
+            put(
+                "HardInfo",
+                JSONObject().apply {
+                    put("screenSize", "1600,900")
+                    put("screenDpi", 240)
+                    put("cpuID", "fp asimd aes pmull sha1 sha2 crc32 atomics,ARMv8 processor rev 1 (aarch64),8,placeholder,null")
+                    put("cpuType", "arm64-v8a,armeabi-v7a,armeabi")
+                    put("btName", "NOP")
+                    put("btMac", JSONObject.NULL)
+                },
+            )
+            put(
+                "OtherInfo",
+                JSONObject().apply {
+                    put("batteryStatus", "charging")
+                    put("batteryPresent", true)
+                    put("batteryHealth", 2)
+                    put("sdkVersion", "1.1.0")
+                },
+            )
+        }
+        return ChannelHttp.quoteStrict(payload.toString())
+    }
+
+    private fun buildEnvInfoPkg(deviceId: String): String =
+        JSONObject().apply {
+            put("appId", APP_ID)
+            put("deviceId", deviceId)
+            put("envParam", buildEnvParamMinimal())
+            put("pkgName", PKG_ACCOUNT_SDK)
+            put("pkgNameSign", PKG_NAME_SIGN)
+        }.toString()
+
+    private fun javaValueToString(value: Any?): String = when (value) {
+        null -> "null"
+        is Boolean -> if (value) "true" else "false"
+        is Map<*, *> -> {
+            val sorted = value.entries.sortedBy { it.key.toString() }
+            "{" + sorted.joinToString(", ") { (k, v) -> "${javaValueToString(k)}=${javaValueToString(v)}" } + "}"
+        }
+        is List<*> -> "[" + value.joinToString(", ") { javaValueToString(it) } + "]"
+        else -> value.toString()
+    }
+
+    private fun signOpenAccountRequest(fields: Map<String, Any?>): String {
+        val parts = ArrayList<String>()
+        for ((name, value) in fields) {
+            if (name == "sign" || value == null) continue
+            if (value is String && value.isBlank()) continue
+            if (value is Collection<*> && value.isEmpty()) continue
+            if (value is Map<*, *> && value.isEmpty()) continue
+            parts.add("$name=${javaValueToString(value)}&")
+        }
+        parts.sortBy { it.lowercase(Locale.US) }
+        val src = parts.joinToString("")
+        val withKey = if (src.isEmpty() || src.endsWith("&")) "${src}key=$BIZK_SECRET" else "$src&key=$BIZK_SECRET"
+        return ChannelHttp.md5Hex(withKey)
+    }
+
+    private fun postPlainOpenAccount(
+        baseUrl: String,
+        path: String,
+        dev: OppoDeviceState,
+        payloadFields: Map<String, Any?>,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): JSONObject {
+        val headers = buildVipHeaders(dev)
+        headers["is_open_account"] = "true"
+        headers["Accept"] = "application/json"
+        headers["X-Protocol-Ver"] = "3.0"
+        headers["X-Protocol-Version"] = "3.0"
+        headers["Content-Type"] = "application/json; charset=UTF-8"
+        for (drop in listOf("X-Key", "X-I-V", "X-Security", "X-Safety", "X-Protocol", "X-Session-Ticket")) {
+            headers.remove(drop)
+        }
+        headers.putAll(extraHeaders)
+
+        val bodyObj = JSONObject()
+        for ((k, v) in payloadFields) {
+            when (v) {
+                null -> bodyObj.put(k, JSONObject.NULL)
+                is Map<*, *> -> {
+                    val m = JSONObject()
+                    for ((mk, mv) in v) {
+                        if (mk != null) m.put(mk.toString(), mv ?: JSONObject.NULL)
+                    }
+                    bodyObj.put(k, m)
+                }
+                else -> bodyObj.put(k, v)
+            }
+        }
+        val url = "${baseUrl.trimEnd('/')}/${path.trimStart('/')}"
+        val raw = ChannelHttp.requestRaw(
+            urlStr = url,
+            method = "POST",
+            headers = headers,
+            body = bodyObj.toString().toByteArray(StandardCharsets.UTF_8),
+        )
+        val text = String(raw.bodyBytes, StandardCharsets.UTF_8)
+        return runCatching { JSONObject(text) }.getOrDefault(JSONObject())
+    }
+
+    fun buildVerifyUrlFromCallExecutor(dev: OppoDeviceState, param: JSONObject): String {
+        val fields = LinkedHashMap<String, Any?>().apply {
+            put("mspBizK", param.optString("bizk"))
+            put("mspBizSec", param.optString("bizs"))
+            put("appId", param.optString("appId").ifBlank { "3574817" })
+            put("ssoId", "")
+            put("businessId", param.optString("businessId"))
+            put("deviceId", "")
+            put("userToken", "")
+            put("processToken", param.optString("processToken"))
+            put("captchaCode", "")
+            put("envParam", buildEnvParamMinimal())
+            put("isBiometricClear", true)
+            put("isLockScreenClear", false)
+            put("validateSdkVersion", "2.2.1")
+            put("duid", dev.guid)
+            put("source", "app")
+            put("bizk", BIZK)
+            put("timestamp", System.currentTimeMillis())
+        }
+        fields["sign"] = signOpenAccountRequest(fields)
+        val resp = postPlainOpenAccount(
+            baseUrl = AUTH_VERIFY_BASE,
+            path = "api/v2/business/authentication/auth",
+            dev = dev,
+            payloadFields = fields,
+            extraHeaders = mapOf(
+                "X-Sys-TalkBackState" to "false",
+                "X-BusinessSystem" to "other",
+                "X-Client-package" to PKG_HOST,
+                "Ext-Mobile" to "///1/CN",
+                "X-Client-DUID" to dev.guid,
+            ),
+        )
+        val data = resp.optJSONObject("data") ?: resp.optJSONObject("result")
+        val verifyUrl = data?.optString("verificationUrl").orEmpty()
+        if (verifyUrl.isBlank()) {
+            throw IllegalStateException("OPPO 获取安全校验页地址失败")
+        }
+        return verifyUrl
+    }
+
+    private fun authorizeOpenAccount(dev: OppoDeviceState, idToken: String): JSONObject {
+        val fields = LinkedHashMap<String, Any?>().apply {
+            put("bizk", BIZK)
+            put("timestamp", System.currentTimeMillis())
+            put("envInfo", buildEnvInfoPkg(dev.deviceId))
+            put("accountIdToken", idToken)
+            put("bizAppKey", BIZ_APP_KEY)
+        }
+        fields["sign"] = signOpenAccountRequest(fields)
+        return postPlainOpenAccount(OPEN_ACCOUNT_BASE, "api/authorize", dev, fields)
+    }
+
+    private fun refreshOpenAccount(dev: OppoDeviceState, loginResp: JSONObject): JSONObject {
+        val accountToken = loginResp.optJSONObject("accountToken") ?: JSONObject()
+        val secMap = loginResp.optJSONObject("secondaryTokenMap")
+        val pkgSignMap = secMap?.optString(PKG_HOST)?.takeIf { it.isNotBlank() }?.let { mapOf(PKG_HOST to it) }
+        val fields = LinkedHashMap<String, Any?>().apply {
+            put("bizk", BIZK)
+            put("timestamp", System.currentTimeMillis())
+            put("refreshToken", accountToken.optString("refreshToken"))
+            put("ssoid", loginResp.optString("ssoid"))
+            put("primaryToken", loginResp.optString("primaryToken"))
+            put("packageSignMap", pkgSignMap)
+            put("refreshTicket", loginResp.optString("refreshTicket"))
+            put("envInfo", buildEnvInfoPkg(dev.deviceId))
+            put("accessToken", accountToken.optString("accessToken"))
+        }
+        fields["sign"] = signOpenAccountRequest(fields)
+        return postPlainOpenAccount(OPEN_ACCOUNT_BASE, "api/token/refresh", dev, fields)
+    }
+
+    private fun pickSecondaryToken(cred: JSONObject): String {
+        val lr = cred.optJSONObject("loginResp")
+        val sec1 = lr?.optJSONObject("secondaryTokenMap")
+        val sec2 = cred.optJSONObject("secondaryTokenMap")
+        sec1?.optString(PKG_HOST)?.takeIf { it.isNotBlank() }?.let { return it }
+        sec2?.optString(PKG_HOST)?.takeIf { it.isNotBlank() }?.let { return it }
+        for (m in listOfNotNull(sec1, sec2)) {
+            if (m.length() == 1) {
+                val k = m.keys().next()
+                val v = m.optString(k)
+                if (v.isNotBlank()) return v
+            }
+        }
+        return ""
+    }
+
+    // ── GameSDK (isdk.heytapmobi.com + Sign2 + Proto3) ──────────────────
+
+    private fun buildGameSdkHeaders(fullUrl: String, dev: OppoDeviceState, sdkVersion: Int): Map<String, String> {
+        val ua = ChannelHttp.quoteStrict("Xiaomi/M2102K1AC/32/12/unknown/$sdkVersion/2401/$sdkVersion")
+        val ocs = ChannelHttp.quoteStrict("Xiaomi/M2102K1AC/32/12/unknown/$sdkVersion/unknown/$sdkVersion")
+        val tMs = System.currentTimeMillis()
+        val deviceIdHdr = "///${dev.vaid}"
+        val uri = URI(fullUrl)
+        val path = uri.rawPath.orEmpty()
+        val query = uri.rawQuery.orEmpty()
+        val prefix = "$SIGN2_OAK$SIGN2_SALT$ocs$tMs$deviceIdHdr$path$query"
+        val sign = ChannelHttp.md5Hex("$prefix${prefix.length}$RSA_BLOB_STORENEW")
+
+        return linkedMapOf(
+            "Accept" to "application/x-protostuff; charset=UTF-8",
+            "User-Agent" to ua,
+            "t" to tMs.toString(),
+            "id" to deviceIdHdr,
+            "udid" to dev.udid,
+            "oaid" to "",
+            "vaid" to dev.vaid,
+            "MkMixId" to "",
+            "ocs" to ocs,
+            "ch" to "2401",
+            "oak" to SIGN2_OAK,
+            "locale" to "-;cn",
+            "rom" to "unknown",
+            "pid" to "1001",
+            "country" to "CN",
+            "sdkversion" to sdkVersion.toString(),
+            "sdkType" to "0",
+            "net" to "wifi",
+            "sign" to sign,
+            "appversion" to "2.0.15",
+            "appid" to "OPPO#1001#CN",
+            "ouidStatus" to "false",
+            "clientTime" to tMs.toString(),
+            "ct" to tMs.toString(),
+            "h" to "900",
+            "w" to "1600",
+            "rsq" to rsqCounter.incrementAndGet().toString(),
+            "extOriginalUrl" to fullUrl,
+        )
+    }
+
+    private data class GameSdkLoginResp(
+        val code: String,
+        val msg: String,
+        val ticket: String,
+        val userName: String,
+        val age: Int,
+    )
+
+    private data class OppoRoleAccount(
+        val accountId: String,
+        val accountName: String,
+        val roleName: String,
+        val loginTime: Long,
+    )
+
+    private data class LatestRoleResp(
+        val code: String,
+        val msg: String,
+        val accounts: List<OppoRoleAccount>,
+    )
+
+    private fun callGameSdkLogin(
+        pkgName: String,
+        secondaryToken: String,
+        dev: OppoDeviceState,
+        sdkVersion: Int,
+    ): GameSdkLoginResp {
+        val query = ChannelHttp.encodeForm(
+            linkedMapOf("adId" to "", "pkgName" to pkgName, "token" to secondaryToken),
+        )
+        val fullUrl = "$GAMESDK_BASE/gamesdk/v2/user/login?$query"
+        val raw = ChannelHttp.requestRaw(fullUrl, "GET", buildGameSdkHeaders(fullUrl, dev, sdkVersion))
+        if (raw.statusCode != 200) {
+            throw IllegalStateException("OPPO GameSDK user/login HTTP ${raw.statusCode}")
+        }
+        return decodeGameAccountsDto(raw.bodyBytes)
+    }
+
+    private fun callGameSdkLatestRole(
+        pkgName: String,
+        secondaryToken: String,
+        dev: OppoDeviceState,
+        sdkVersion: Int,
+    ): LatestRoleResp {
+        val query = ChannelHttp.encodeForm(
+            linkedMapOf("pkgName" to pkgName, "token" to secondaryToken),
+        )
+        val fullUrl = "$GAMESDK_BASE/gamesdk/v2/user/account-latest-role?$query"
+        val raw = ChannelHttp.requestRaw(fullUrl, "GET", buildGameSdkHeaders(fullUrl, dev, sdkVersion))
+        if (raw.statusCode != 200) {
+            throw IllegalStateException("OPPO GameSDK latest-role HTTP ${raw.statusCode}")
+        }
+        return decodeLatestGameAccountsDto(raw.bodyBytes)
+    }
+
+    // ── Public Lifecycle: Web Login -> Authorize -> Fetch Accounts ──────
+
+    fun completeWebLogin(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        loginResp: JSONObject,
+    ): String {
+        val accountToken = loginResp.optJSONObject("accountToken")
+            ?: throw IllegalStateException("OPPO 登录响应缺少 accountToken")
+        val idToken = accountToken.optString("idToken")
+        if (idToken.isBlank() || loginResp.optString("ssoid").isBlank()) {
+            throw IllegalStateException("OPPO 登录响应不完整")
+        }
+        var dev = ensureDevice(context, gameKey, loginResp.optString("deviceId"))
+        val authResp = authorizeOpenAccount(dev, idToken)
+        if (!authResp.optBoolean("success", false)) {
+            throw IllegalStateException("OPPO OpenAccount 授权失败")
+        }
+        val authData = authResp.optJSONObject("data")
+        val serverDevId = authData?.optString("deviceId").orEmpty()
+        if (serverDevId.isNotBlank()) {
+            loginResp.put("deviceId", serverDevId)
+            dev = ensureDevice(context, gameKey, serverDevId)
+        }
+
+        val cred = JSONObject().apply {
+            put("loginResp", loginResp)
+            put("authorized", true)
+            put("updatedAt", System.currentTimeMillis())
+        }
+
+        val sdkVer = config.sdkVersion.toIntOrNull() ?: 6070105
+        val pkgName = config.get("packageName")
+        val secondaryToken = pickSecondaryToken(cred)
+        var displayNick = loginResp.optString("ssoid")
+
+        if (secondaryToken.isNotBlank() && pkgName.isNotBlank()) {
+            runCatching {
+                val loginRes = callGameSdkLogin(pkgName, secondaryToken, dev, sdkVer)
+                if (loginRes.userName.isNotBlank()) displayNick = loginRes.userName
+                val roleRes = callGameSdkLatestRole(pkgName, secondaryToken, dev, sdkVer)
+                if (roleRes.accounts.isNotEmpty()) {
+                    val formatted = formatRoleAccounts(roleRes.accounts)
+                    cred.put("accounts", formatted.first)
+                    val sorted = roleRes.accounts.sortedByDescending { it.loginTime }
+                    val best = sorted.first()
+                    cred.put("chosenAccountId", best.accountId)
+                    val chosenLabel = formatted.second[best.accountId].orEmpty()
+                    if (chosenLabel.isNotBlank()) displayNick = chosenLabel
+                }
+            }
+        }
+
+        cred.put("nick", displayNick)
+        ChannelStore.saveCredJson(context, gameKey, ChannelType.OPPO, cred)
+        return displayNick
+    }
+
+    fun selectSubAccount(context: Context, gameKey: String, accountId: String): Boolean {
+        val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.OPPO) ?: return false
+        val arr = cred.optJSONArray("accounts") ?: return false
+        var matchedLabel: String? = null
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            if (item.optString("accountId") == accountId) {
+                matchedLabel = item.optString("label")
+                break
+            }
+        }
+        if (matchedLabel == null) return false
+        cred.put("chosenAccountId", accountId)
+        cred.put("nick", matchedLabel)
+        cred.put("updatedAt", System.currentTimeMillis())
+        ChannelStore.saveCredJson(context, gameKey, ChannelType.OPPO, cred)
+        return true
+    }
+
+    fun prepareSession(context: Context, gameKey: String, config: ChannelConfig): ChannelSession? {
+        val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.OPPO) ?: return null
+        val loginResp = cred.optJSONObject("loginResp") ?: return null
+        val pkgName = config.get("packageName")
+        if (pkgName.isBlank()) return null
+
+        val sdkVer = config.sdkVersion.toIntOrNull() ?: 6070105
+        var dev = ensureDevice(context, gameKey, loginResp.optString("deviceId"))
+        var secondaryToken = pickSecondaryToken(cred)
+        var diag = "cached"
+
+        var loginRes: GameSdkLoginResp? = if (secondaryToken.isNotBlank()) {
+            runCatching { callGameSdkLogin(pkgName, secondaryToken, dev, sdkVer) }.getOrNull()
+        } else {
+            null
+        }
+
+        if (loginRes == null || (loginRes.code.isNotEmpty() && loginRes.code != "200") || loginRes.ticket.isBlank()) {
+            val refreshResp = runCatching { refreshOpenAccount(dev, loginResp) }.getOrNull() ?: return null
+            if (!refreshResp.optBoolean("success", false)) return null
+            val data = refreshResp.optJSONObject("data") ?: return null
+            val secMap = data.optJSONObject("secondaryTokenMap")
+            if (secMap != null && secMap.length() > 0) {
+                cred.put("secondaryTokenMap", secMap)
+                val dst = loginResp.optJSONObject("secondaryTokenMap") ?: JSONObject().also {
+                    loginResp.put("secondaryTokenMap", it)
+                }
+                val keys = secMap.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    dst.put(k, secMap.optString(k))
+                }
+            }
+            val newDevId = data.optString("deviceId")
+            if (newDevId.isNotBlank()) {
+                loginResp.put("deviceId", newDevId)
+                dev = ensureDevice(context, gameKey, newDevId)
+            }
+            secondaryToken = pickSecondaryToken(cred)
+            if (secondaryToken.isBlank()) return null
+            loginRes = callGameSdkLogin(pkgName, secondaryToken, dev, sdkVer)
+            diag = "rt_ok"
+        }
+
+        if ((loginRes.code.isNotEmpty() && loginRes.code != "200") || loginRes.ticket.isBlank()) {
+            return null
+        }
+
+        val roleRes = callGameSdkLatestRole(pkgName, secondaryToken, dev, sdkVer)
+        if ((roleRes.code.isNotEmpty() && roleRes.code != "200") || roleRes.accounts.isEmpty()) {
+            return null
+        }
+
+        val (accountsJson, labelMap) = formatRoleAccounts(roleRes.accounts)
+        cred.put("accounts", accountsJson)
+
+        val preferredId = cred.optString("chosenAccountId")
+        val chosen = roleRes.accounts.firstOrNull { it.accountId == preferredId }
+            ?: roleRes.accounts.maxByOrNull { it.loginTime }
+            ?: roleRes.accounts.first()
+
+        cred.put("chosenAccountId", chosen.accountId)
+        val nick = labelMap[chosen.accountId].orEmpty().ifBlank { loginRes.userName.ifBlank { chosen.accountId } }
+        cred.put("nick", nick)
+        cred.put("updatedAt", System.currentTimeMillis())
+        ChannelStore.saveCredJson(context, gameKey, ChannelType.OPPO, cred)
+
+        val extraData = JSONObject().put("adv_channel", "0").put("adid", "0").toString()
+        val realname = JSONObject().put("realname_type", 0).put("age", loginRes.age).toString()
+
+        return ChannelSession(
+            channel = ChannelType.OPPO,
+            loginChannel = ChannelType.OPPO.loginChannel,
+            appChannel = ChannelType.OPPO.loginChannel,
+            sdkVersion = sdkVer.toString(),
+            uid = chosen.accountId,
+            session = loginRes.ticket,
+            udid = dev.udid,
+            nick = nick,
+            extraSauth = mapOf(
+                "get_access_token" to "1",
+                "extra_data" to extraData,
+                "realname" to realname,
+            ),
+            diag = diag,
+        )
+    }
+
+    private fun formatRoleAccounts(accounts: List<OppoRoleAccount>): Pair<JSONArray, Map<String, String>> {
+        val arr = JSONArray()
+        val map = LinkedHashMap<String, String>()
+        var guIndex = 0
+        for (a in accounts) {
+            val base = when {
+                a.accountName.startsWith("GU") -> {
+                    guIndex++
+                    if (a.roleName.isNotBlank()) "默认账号$guIndex (${a.roleName})" else "默认账号$guIndex"
+                }
+                a.accountName.isNotBlank() -> a.accountName
+                a.roleName.isNotBlank() -> a.roleName
+                else -> a.accountId
+            }
+            val label = if (base in map.values) "$base (${a.accountId})" else base
+            map[a.accountId] = label
+            arr.put(JSONObject().put("accountId", a.accountId).put("label", label))
+        }
+        return arr to map
+    }
+
+    // ── Minimal Protobuf Wire Decoder (Zero External Deps) ──────────────
+
+    private class ProtoReader(private val data: ByteArray, private var pos: Int = 0, private val end: Int = data.size) {
+        fun hasRemaining(): Boolean = pos < end
+
+        fun readVarint(): Long {
+            var shift = 0
+            var result = 0L
+            while (pos < end && shift < 64) {
+                val b = data[pos++].toInt() and 0xFF
+                result = result or ((b and 0x7F).toLong() shl shift)
+                if ((b and 0x80) == 0) return result
+                shift += 7
+            }
+            return result
+        }
+
+        fun readBytes(): ByteArray {
+            val len = readVarint().toInt().coerceAtLeast(0).coerceAtMost(end - pos)
+            val slice = data.copyOfRange(pos, pos + len)
+            pos += len
+            return slice
+        }
+
+        fun readString(): String = String(readBytes(), StandardCharsets.UTF_8)
+
+        fun skip(wireType: Int) {
+            when (wireType) {
+                0 -> readVarint()
+                1 -> pos = (pos + 8).coerceAtMost(end)
+                2 -> {
+                    val len = readVarint().toInt().coerceAtLeast(0)
+                    pos = (pos + len).coerceAtMost(end)
+                }
+                5 -> pos = (pos + 4).coerceAtMost(end)
+                else -> pos = end
+            }
+        }
+    }
+
+    private fun decodeGameAccountsDto(bytes: ByteArray): GameSdkLoginResp {
+        var code = ""
+        var msg = ""
+        var ticket = ""
+        var userName = ""
+        var age = 0
+        val reader = ProtoReader(bytes)
+        while (reader.hasRemaining()) {
+            val tag = reader.readVarint().toInt()
+            val field = tag ushr 3
+            val wire = tag and 7
+            when {
+                field == 1 && wire == 2 -> code = reader.readString()
+                field == 2 && wire == 2 -> msg = reader.readString()
+                field == 11 && wire == 2 -> {
+                    val sub = ProtoReader(reader.readBytes())
+                    while (sub.hasRemaining()) {
+                        val sTag = sub.readVarint().toInt()
+                        val sField = sTag ushr 3
+                        val sWire = sTag and 7
+                        when {
+                            sField == 12 && sWire == 2 -> userName = sub.readString()
+                            sField == 18 && sWire == 0 -> age = sub.readVarint().toInt()
+                            else -> sub.skip(sWire)
+                        }
+                    }
+                }
+                field == 15 && wire == 2 -> ticket = reader.readString()
+                else -> reader.skip(wire)
+            }
+        }
+        return GameSdkLoginResp(code = code, msg = msg, ticket = ticket, userName = userName, age = age)
+    }
+
+    private fun decodeLatestGameAccountsDto(bytes: ByteArray): LatestRoleResp {
+        var code = ""
+        var msg = ""
+        val accounts = ArrayList<OppoRoleAccount>()
+        val reader = ProtoReader(bytes)
+        while (reader.hasRemaining()) {
+            val tag = reader.readVarint().toInt()
+            val field = tag ushr 3
+            val wire = tag and 7
+            when {
+                field == 1 && wire == 2 -> code = reader.readString()
+                field == 2 && wire == 2 -> msg = reader.readString()
+                field == 11 && wire == 2 -> {
+                    val sub = ProtoReader(reader.readBytes())
+                    var accountId = ""
+                    var roleName = ""
+                    var accountName = ""
+                    var loginTime = 0L
+                    while (sub.hasRemaining()) {
+                        val sTag = sub.readVarint().toInt()
+                        val sField = sTag ushr 3
+                        val sWire = sTag and 7
+                        when {
+                            sField == 12 && sWire == 2 -> accountId = sub.readString()
+                            sField == 16 && sWire == 2 -> roleName = sub.readString()
+                            sField == 17 && sWire == 0 -> loginTime = sub.readVarint()
+                            sField == 19 && sWire == 2 -> accountName = sub.readString()
+                            else -> sub.skip(sWire)
+                        }
+                    }
+                    if (accountId.isNotBlank()) {
+                        accounts.add(OppoRoleAccount(accountId, accountName, roleName, loginTime))
+                    }
+                }
+                else -> reader.skip(wire)
+            }
+        }
+        return LatestRoleResp(code = code, msg = msg, accounts = accounts)
+    }
+}

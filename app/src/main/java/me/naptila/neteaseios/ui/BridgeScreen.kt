@@ -62,8 +62,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -71,10 +73,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import me.naptila.neteaseios.R
 import me.naptila.neteaseios.bridge.GameSpec
 import me.naptila.neteaseios.bridge.GameTarget
 import me.naptila.neteaseios.bridge.InstalledGame
 import me.naptila.neteaseios.bridge.SeedTransportMode
+import me.naptila.neteaseios.channel.ChannelAccountSummary
+import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.proxy.GameProxyInspection
+import me.naptila.neteaseios.proxy.ProxyRuntimeState
+import me.naptila.neteaseios.proxy.ProxyTargetMode
 import me.naptila.neteaseios.ui.theme.NeteaseiosTheme
 import me.naptila.neteaseios.ui.theme.StatusErrorContainerDark
 import me.naptila.neteaseios.ui.theme.StatusErrorContainerLight
@@ -89,6 +97,11 @@ import me.naptila.neteaseios.ui.theme.StatusWarningContainerLight
 import me.naptila.neteaseios.ui.theme.StatusWarningDark
 import me.naptila.neteaseios.ui.theme.StatusWarningLight
 
+enum class BridgeEngineTab {
+    LOCAL_PROXY,
+    GM_BRIDGE,
+}
+
 enum class StatusTone {
     Neutral,
     Success,
@@ -96,7 +109,8 @@ enum class StatusTone {
     Error
 }
 
-data class BridgeUiState(
+internal data class BridgeUiState(
+    val engineTab: BridgeEngineTab = BridgeEngineTab.LOCAL_PROXY,
     val currentGame: InstalledGame? = null,
     val installedApps: List<InstalledGame> = emptyList(),
     val loadingApps: Boolean = false,
@@ -109,15 +123,31 @@ data class BridgeUiState(
     val transportMode: SeedTransportMode = SeedTransportMode.STANDARD,
     val nonEmptyToken: Boolean = false,
     val rememberAccount: Boolean = false,
-    val safAuthorized: Boolean = false
+    val safAuthorized: Boolean = false,
+    val proxyMode: ProxyTargetMode = ProxyTargetMode.OfficialAndroid,
+    val proxyRuntime: ProxyRuntimeState = ProxyRuntimeState(),
+    val proxyInspection: GameProxyInspection? = null,
+    val deepLinkOverride: String = "",
+    val configuredChannels: Set<ChannelType> = emptySet(),
+    val channelAccounts: Map<ChannelType, ChannelAccountSummary> = emptyMap(),
 ) {
-    val effectiveGameId: String? get() = currentGame?.spec?.gameId ?: detectedGameId
-    val gameDisplayName: String get() = currentGame?.spec?.displayName ?: "目标游戏"
+    val effectiveGameId: String?
+        get() = currentGame?.spec?.gameId
+            ?: proxyInspection?.detectedGameId
+            ?: detectedGameId
+
+    val gameDisplayName: String
+        get() = currentGame?.spec?.displayName ?: "目标游戏"
+
+    val effectiveDeepLinkUri: String
+        get() = deepLinkOverride.ifBlank { proxyInspection?.primaryDeepLinkUri.orEmpty() }
 }
 
 @Composable
-fun BridgeScreen(
+internal fun BridgeScreen(
     state: BridgeUiState,
+    proxyLogs: List<String>,
+    onSelectEngineTab: (BridgeEngineTab) -> Unit,
     onOpenGame: () -> Unit,
     onSelectInstalledGame: (InstalledGame) -> Unit,
     onRefreshApps: () -> Unit,
@@ -125,7 +155,18 @@ fun BridgeScreen(
     onToggleNonEmptyToken: (Boolean) -> Unit,
     onToggleRememberAccount: (Boolean) -> Unit,
     onAuthorizeSafDirectory: () -> Unit,
-    onPrepareIosLogin: () -> Unit
+    onPrepareIosLogin: () -> Unit,
+    onSelectProxyMode: (ProxyTargetMode) -> Unit,
+    onLoginChannel: (ChannelType) -> Unit,
+    onClearChannel: (ChannelType) -> Unit,
+    onEditChannelConfig: (ChannelType) -> Unit,
+    onSelectChannelSubAccount: (ChannelType, String) -> Unit,
+    onUpdateDeepLinkOverride: (String) -> Unit,
+    onResetDeepLinkOverride: () -> Unit,
+    onStartAndLaunchGame: () -> Unit,
+    onStopProxy: () -> Unit,
+    onOpenForceStopSettings: () -> Unit,
+    onClearProxyLogs: () -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
     val scheme = MaterialTheme.colorScheme
@@ -179,20 +220,134 @@ fun BridgeScreen(
                     dark = dark
                 )
 
-                PrepareIosCard(
-                    state = state,
-                    dark = dark,
-                    onSelectTransportMode = onSelectTransportMode,
-                    onToggleNonEmptyToken = onToggleNonEmptyToken,
-                    onToggleRememberAccount = onToggleRememberAccount,
-                    onAuthorizeSafDirectory = {
-                        if (state.currentGame == null) showAppPicker = true else onAuthorizeSafDirectory()
-                    },
-                    onPrepareIosLogin = {
-                        if (state.currentGame == null) showAppPicker = true else onPrepareIosLogin()
-                    }
+                EngineTabSwitcher(
+                    activeTab = state.engineTab,
+                    enabled = !state.busy,
+                    onSelectTab = onSelectEngineTab,
                 )
+
+                if (state.engineTab == BridgeEngineTab.LOCAL_PROXY) {
+                    ProxyEngineCard(
+                        state = state,
+                        proxyLogs = proxyLogs,
+                        dark = dark,
+                        onSelectProxyMode = onSelectProxyMode,
+                        onLoginChannel = { ch ->
+                            if (state.currentGame == null) showAppPicker = true else onLoginChannel(ch)
+                        },
+                        onClearChannel = onClearChannel,
+                        onEditChannelConfig = { ch ->
+                            if (state.currentGame == null) showAppPicker = true else onEditChannelConfig(ch)
+                        },
+                        onSelectChannelSubAccount = onSelectChannelSubAccount,
+                        onUpdateDeepLinkOverride = onUpdateDeepLinkOverride,
+                        onResetDeepLinkOverride = onResetDeepLinkOverride,
+                        onStartAndLaunchGame = {
+                            if (state.currentGame == null) showAppPicker = true else onStartAndLaunchGame()
+                        },
+                        onStopProxy = onStopProxy,
+                        onOpenForceStopSettings = {
+                            if (state.currentGame == null) showAppPicker = true else onOpenForceStopSettings()
+                        },
+                        onClearProxyLogs = onClearProxyLogs,
+                    )
+                } else {
+                    PrepareIosCard(
+                        state = state,
+                        dark = dark,
+                        onSelectTransportMode = onSelectTransportMode,
+                        onToggleNonEmptyToken = onToggleNonEmptyToken,
+                        onToggleRememberAccount = onToggleRememberAccount,
+                        onAuthorizeSafDirectory = {
+                            if (state.currentGame == null) showAppPicker = true else onAuthorizeSafDirectory()
+                        },
+                        onPrepareIosLogin = {
+                            if (state.currentGame == null) showAppPicker = true else onPrepareIosLogin()
+                        }
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun EngineTabSwitcher(
+    activeTab: BridgeEngineTab,
+    enabled: Boolean,
+    onSelectTab: (BridgeEngineTab) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = scheme.surfaceVariant.copy(alpha = 0.6f),
+        border = BorderStroke(1.dp, scheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            EngineTabButton(
+                icon = AppIcons.QrCode,
+                title = "代理模式",
+                selected = activeTab == BridgeEngineTab.LOCAL_PROXY,
+                enabled = enabled,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelectTab(BridgeEngineTab.LOCAL_PROXY) },
+            )
+            EngineTabButton(
+                icon = AppIcons.IosBridgeLogo,
+                title = "经典模式",
+                selected = activeTab == BridgeEngineTab.GM_BRIDGE,
+                enabled = enabled,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelectTab(BridgeEngineTab.GM_BRIDGE) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun EngineTabButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    selected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) scheme.surface else Color.Transparent,
+        tonalElevation = if (selected) 2.dp else 0.dp,
+        border = if (selected) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.4f)) else null,
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -257,29 +412,23 @@ private fun HeroHeaderCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(15.dp),
-                    color = scheme.tertiaryContainer,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = AppIcons.IosBridgeLogo,
-                            contentDescription = null,
-                            tint = scheme.tertiary,
-                            modifier = Modifier.size(25.dp)
-                        )
-                    }
-                }
+                Image(
+                    painter = painterResource(R.drawable.ic_app_logo),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp)),
+                )
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "网易游戏 iOS 登录",
+                        text = "网易游戏 iOS / 渠道服登录",
                         style = MaterialTheme.typography.headlineSmall,
                         color = scheme.onSurface
                     )
                     Text(
-                        text = "在安卓端登录 iOS 角色",
+                        text = "在官服登录 iOS 与安卓渠道服角色",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant
                     )
@@ -440,14 +589,22 @@ private fun HeroHeaderCard(
                         modifier = Modifier.weight(1f)
                     )
 
-                    val (modeLabel, modeTone) = when {
-                        state.submittedCurrent -> "已准备就绪" to StatusTone.Success
-                        state.unconfirmedCurrent -> "已发送 · 待核对" to StatusTone.Warning
-                        state.transportMode == SeedTransportMode.SAF_MEDIA -> {
-                            if (state.safAuthorized) "目录已授权" to StatusTone.Success
-                            else "目录待授权" to StatusTone.Warning
+                    val (modeLabel, modeTone) = if (state.engineTab == BridgeEngineTab.LOCAL_PROXY) {
+                        when {
+                            state.proxyRuntime.running -> "代理运行中 :${state.proxyRuntime.port}" to StatusTone.Success
+                            state.effectiveDeepLinkUri.isNotBlank() -> "深链已就绪" to StatusTone.Success
+                            else -> "待配深链" to StatusTone.Warning
                         }
-                        else -> "标准缓存" to StatusTone.Neutral
+                    } else {
+                        when {
+                            state.submittedCurrent -> "已准备就绪" to StatusTone.Success
+                            state.unconfirmedCurrent -> "已发送 · 待核对" to StatusTone.Warning
+                            state.transportMode == SeedTransportMode.SAF_MEDIA -> {
+                                if (state.safAuthorized) "目录已授权" to StatusTone.Success
+                                else "目录待授权" to StatusTone.Warning
+                            }
+                            else -> "标准缓存" to StatusTone.Neutral
+                        }
                     }
                     StatusPill(
                         text = modeLabel,
@@ -1203,9 +1360,11 @@ private fun BridgeScreenPreview() {
                     versionName = "0.16.8",
                     installed = true
                 ),
-                statusMessage = "先在「光·遇」登录目标账号，再点下方按钮一键准备。",
+                statusMessage = "已就绪：先强停目标游戏，再点启动代理冷启即可。",
                 statusTone = StatusTone.Neutral
             ),
+            proxyLogs = emptyList(),
+            onSelectEngineTab = {},
             onOpenGame = {},
             onSelectInstalledGame = {},
             onRefreshApps = {},
@@ -1213,7 +1372,18 @@ private fun BridgeScreenPreview() {
             onToggleNonEmptyToken = {},
             onToggleRememberAccount = {},
             onAuthorizeSafDirectory = {},
-            onPrepareIosLogin = {}
+            onPrepareIosLogin = {},
+            onSelectProxyMode = {},
+            onLoginChannel = {},
+            onClearChannel = {},
+            onEditChannelConfig = {},
+            onSelectChannelSubAccount = { _, _ -> },
+            onUpdateDeepLinkOverride = {},
+            onResetDeepLinkOverride = {},
+            onStartAndLaunchGame = {},
+            onStopProxy = {},
+            onOpenForceStopSettings = {},
+            onClearProxyLogs = {},
         )
     }
 }

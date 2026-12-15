@@ -1,0 +1,193 @@
+package me.naptila.neteaseios.channel.provider
+
+import android.content.Context
+import me.naptila.neteaseios.channel.ChannelConfig
+import me.naptila.neteaseios.channel.ChannelSession
+import me.naptila.neteaseios.channel.ChannelStore
+import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.net.ChannelHttp
+import org.json.JSONObject
+
+internal object MyAppQqChannelProvider {
+    private const val SIG_MAGIC = "5C2F##3[6\$^(68#%#D3E96;]35q#FB46"
+    private const val QQ_CODE_KEY = "yyb@cloud_game:CQ8FA#"
+
+    fun buildLoginUrl(config: ChannelConfig): String {
+        val qqAppId = config.get("offerId")
+        return "https://openmobile.qq.com/oauth2.0/m_authorize" +
+            "?client_id=${ChannelHttp.quoteStrict(qqAppId)}&scope=all" +
+            "&redirect_uri=auth://tauth.qq.com/&style=qr&response_type=code"
+    }
+
+    fun handleCodeCallback(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        code: String,
+        pf: String,
+        pfKey: String,
+    ): String {
+        val qqAppId = config.get("offerId")
+        val timestamp = (System.currentTimeMillis() / 1000L).toString()
+        val body = JSONObject().apply {
+            put("appID", qqAppId)
+            put("loginCode", code)
+        }.toString()
+        val signStr = "POST\n/cmd/QQCodeLogin\njson\nysdk\n$timestamp\n$body"
+        val digest = ChannelHttp.hmacSha256Base64(QQ_CODE_KEY, signStr)
+        val resp = ChannelHttp.request(
+            urlStr = "https://ysdk.qq.com/cmd/QQCodeLogin?",
+            method = "POST",
+            headers = mapOf(
+                "Content-Type" to "json",
+                "Auth-Secret-ID" to "ysdk",
+                "Auth-Secret-Digest" to digest,
+                "Auth-Request-Time" to timestamp,
+            ),
+            body = body,
+        )
+        val json = JSONObject(resp.body)
+        if (json.optInt("code", -1) != 0) {
+            throw IllegalStateException("QQ 授权码交换失败 (code=${json.optInt("code", -1)})")
+        }
+        val data = json.optJSONObject("data") ?: throw IllegalStateException("QQ 授权返回缺少 data")
+        if (data.optInt("ret", -1) != 0) {
+            throw IllegalStateException("QQ 登录校验失败 (ret=${data.optInt("ret", -1)})")
+        }
+        val openid = data.optString("openID")
+        val atk = data.optString("accessToken")
+        val expiresIn = data.optLong("expiresIn", 5184000L)
+        return saveQqSession(context, gameKey, qqAppId, openid, atk, data.optString("refreshToken"), expiresIn, pf, pfKey)
+    }
+
+    fun handleImplicitCallback(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        accessToken: String,
+        openid: String,
+        payToken: String,
+        expiresIn: Long,
+    ): String {
+        val qqAppId = config.get("offerId")
+        val ts = System.currentTimeMillis().toString()
+        val sig = ChannelHttp.md5Hex(ts + SIG_MAGIC)
+        val query = ChannelHttp.encodeForm(
+            mapOf(
+                "channel" to "00000000",
+                "offerid" to qqAppId,
+                "atk" to accessToken,
+                "ptk" to payToken,
+                "openid" to openid,
+                "loginType" to "0",
+                "loginplatform" to "0",
+                "platform" to "desktop_m_qq",
+                "isCheckATK" to "1",
+                "isCheckPTK" to "1",
+                "version" to config.sdkVersion,
+                "sig" to sig,
+                "timestamp" to ts,
+                "appid" to qqAppId,
+                "client_hope_switch" to "1",
+                "anti_hope_switch" to "1",
+                "visitor_switch" to "-1",
+                "regChannel" to "",
+            ),
+        )
+        val resp = ChannelHttp.request("https://ysdk.qq.com/auth/qq_verify_login?$query", "GET")
+        val json = JSONObject(resp.body)
+        if (resp.statusCode != 200 || json.optInt("ret", -1) != 0) {
+            throw IllegalStateException("QQ YSDK 验证失败 (ret=${json.optInt("ret", -1)})")
+        }
+        val finalAtk = json.optString("atk").ifBlank { accessToken }
+        val finalOpenId = json.optString("openid").ifBlank { openid }
+        val finalExpire = json.optLong("atk_expire", expiresIn).takeIf { it > 0 } ?: 7200L
+        return saveQqSession(
+            context,
+            gameKey,
+            qqAppId,
+            finalOpenId,
+            finalAtk,
+            json.optString("rtk"),
+            finalExpire,
+            json.optString("pf"),
+            json.optString("pfKey"),
+        )
+    }
+
+    private fun saveQqSession(
+        context: Context,
+        gameKey: String,
+        qqAppId: String,
+        openid: String,
+        atk: String,
+        rtk: String,
+        atkExpire: Long,
+        pf: String,
+        pfKey: String,
+    ): String {
+        if (openid.isBlank() || atk.isBlank()) {
+            throw IllegalStateException("QQ 未返回有效 openid 或 token")
+        }
+        var nick = openid.take(10)
+        runCatching {
+            val uResp = ChannelHttp.request(
+                "https://graph.qq.com/user/get_user_info?access_token=${ChannelHttp.quoteStrict(atk)}&oauth_consumer_key=${ChannelHttp.quoteStrict(qqAppId)}&openid=${ChannelHttp.quoteStrict(openid)}",
+                "GET",
+            )
+            val uJson = JSONObject(uResp.body)
+            val n = uJson.optString("nickname")
+            if (n.isNotBlank()) nick = n
+        }
+        val prev = ChannelStore.loadCredJson(context, gameKey, ChannelType.MYAPP_QQ)
+        val cred = JSONObject().apply {
+            put("openid", openid)
+            put("atk", atk)
+            put("rtk", rtk)
+            put("atkExpire", atkExpire)
+            put("issuedAt", System.currentTimeMillis() / 1000L)
+            put("pf", pf)
+            put("pfKey", pfKey)
+            put("nick", nick)
+            put("udid", prev?.optString("udid").orEmpty().ifBlank { ChannelHttp.randomHex(32) })
+            put("updatedAt", System.currentTimeMillis())
+        }
+        ChannelStore.saveCredJson(context, gameKey, ChannelType.MYAPP_QQ, cred)
+        return nick
+    }
+
+    fun prepareSession(context: Context, gameKey: String, config: ChannelConfig): ChannelSession? {
+        val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.MYAPP_QQ) ?: return null
+        val openid = cred.optString("openid")
+        val atk = cred.optString("atk")
+        if (openid.isBlank() || atk.isBlank()) return null
+
+        val extraData = JSONObject().apply {
+            put("login_type", 2)
+            put("session_id", "openid")
+            put("session_type", "kp_actoken")
+            put("openid", openid)
+            put("openkey", atk)
+            put("pf", cred.optString("pf"))
+            put("pfkey", cred.optString("pfKey"))
+            put("zoneid", "1")
+        }.toString()
+
+        return ChannelSession(
+            channel = ChannelType.MYAPP_QQ,
+            loginChannel = ChannelType.MYAPP_QQ.loginChannel,
+            appChannel = ChannelType.MYAPP_QQ.loginChannel,
+            sdkVersion = config.sdkVersion,
+            uid = openid,
+            session = atk,
+            udid = cred.optString("udid").ifBlank { ChannelHttp.randomHex(32) },
+            nick = cred.optString("nick").ifBlank { openid },
+            extraSauth = mapOf(
+                "get_access_token" to "1",
+                "extra_data" to extraData,
+                "realname" to "{\"realname_type\":0,\"age\":22}",
+            ),
+            diag = "qq_ok",
+        )
+    }
+}

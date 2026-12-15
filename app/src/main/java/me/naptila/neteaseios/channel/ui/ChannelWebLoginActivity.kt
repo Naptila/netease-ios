@@ -1,0 +1,697 @@
+package me.naptila.neteaseios.channel.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import me.naptila.neteaseios.channel.ChannelConfig
+import me.naptila.neteaseios.channel.ChannelSessionManager
+import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.GameChannelCatalog
+import me.naptila.neteaseios.channel.QrPollResult
+import me.naptila.neteaseios.channel.net.ChannelHttp
+import me.naptila.neteaseios.channel.provider.M4399ChannelProvider
+import me.naptila.neteaseios.channel.provider.MyAppQqChannelProvider
+import me.naptila.neteaseios.channel.provider.OppoChannelProvider
+import me.naptila.neteaseios.channel.provider.VivoChannelProvider
+import me.naptila.neteaseios.proxy.ProxyLog
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal class ChannelWebLoginActivity : ComponentActivity() {
+    private var webView: WebView? = null
+    private var webContainer: FrameLayout? = null
+    private var popupContainer: LinearLayout? = null
+    private var popupWebView: WebView? = null
+    private lateinit var statusView: TextView
+    private val handled = AtomicBoolean(false)
+    private val pollingActive = AtomicBoolean(false)
+
+    private lateinit var channel: ChannelType
+    private lateinit var packageNameTarget: String
+    private lateinit var gameKey: String
+    private lateinit var config: ChannelConfig
+    private var qrWebUrl: String? = null
+
+    // OPPO JSBridge popup state
+    private var oppoDevState: OppoChannelProvider.OppoDeviceState? = null
+    private var pendingObservedCallbackId: String? = null
+    private var pendingCallExecutorCallbackId: String? = null
+    private var pendingCallExecutorBusinessId: String = ""
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val chId = intent.getStringExtra(EXTRA_CHANNEL_ID)
+        val pkg = intent.getStringExtra(EXTRA_PACKAGE_NAME).orEmpty()
+        val detectedGameId = intent.getStringExtra(EXTRA_GAME_ID)
+        qrWebUrl = intent.getStringExtra(EXTRA_QR_WEB_URL)
+
+        val parsedChannel = ChannelType.fromId(chId)
+        if (parsedChannel == null || pkg.isBlank()) {
+            finish()
+            return
+        }
+        channel = parsedChannel
+        packageNameTarget = pkg
+        gameKey = GameChannelCatalog.resolveGameIdForPackage(this, pkg, detectedGameId)
+        val resolvedConfig = GameChannelCatalog.resolveConfig(this, pkg, detectedGameId, channel)
+        if (resolvedConfig == null || !resolvedConfig.isConfigured()) {
+            Toast.makeText(this, "${channel.displayName} 未配置渠道参数", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        config = resolvedConfig
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+        }
+
+        val headerBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#1D4ED8"))
+            setPadding(24, 24, 24, 24)
+        }
+
+        statusView = TextView(this).apply {
+            text = "正在加载 ${channel.displayName} 登录页..."
+            textSize = 13f
+            setTextColor(Color.WHITE)
+        }
+        headerBar.addView(
+            statusView,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+
+        val closeBtn = Button(this).apply {
+            text = "关闭"
+            textSize = 12f
+            setOnClickListener { finish() }
+        }
+        headerBar.addView(
+            closeBtn,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
+        root.addView(
+            headerBar,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
+        val container = FrameLayout(this)
+        webContainer = container
+
+        val wv = WebView(this)
+        webView = wv
+        configureWebView(wv, isPopup = false)
+
+        container.addView(
+            wv,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        root.addView(
+            container,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+        )
+        setContentView(root)
+
+        startLoading()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView(wv: WebView, isPopup: Boolean) {
+        val ws = wv.settings
+        ws.javaScriptEnabled = true
+        ws.domStorageEnabled = true
+        ws.useWideViewPort = true
+        ws.loadWithOverviewMode = true
+        when (channel) {
+            ChannelType.M4399 -> ws.userAgentString = M4399ChannelProvider.USER_AGENT
+            ChannelType.VIVO -> ws.userAgentString = VivoChannelProvider.USER_AGENT
+            ChannelType.OPPO -> {
+                ws.userAgentString = OppoChannelProvider.WEBVIEW_UA
+                val dev = oppoDevState ?: OppoChannelProvider.ensureDevice(this, gameKey).also { oppoDevState = it }
+                wv.addJavascriptInterface(OppoNativeBridge(dev, isPopup), "HeytapNativeApi")
+            }
+            else -> Unit
+        }
+
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        cm.setAcceptThirdPartyCookies(wv, true)
+
+        wv.webChromeClient = WebChromeClient()
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (isPopup) return false
+                val url = request.url.toString()
+                return handleNavigationUrl(url)
+            }
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (isPopup) return super.shouldInterceptRequest(view, request)
+                val url = request.url.toString()
+                if (channel == ChannelType.M4399 && url.startsWith(M4399ChannelProvider.CALLBACK_PREFIX)) {
+                    complete4399(url)
+                    val html = "<html><body>正在完成 4399 授权...</body></html>".toByteArray(StandardCharsets.UTF_8)
+                    return WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(html))
+                }
+                if (channel == ChannelType.VIVO && isVivoCallback(url)) {
+                    completeVivo(url)
+                    val html = "<html><body>正在读取 VIVO 小号...</body></html>".toByteArray(StandardCharsets.UTF_8)
+                    return WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(html))
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                super.onPageFinished(view, url)
+                if (isPopup) return
+                val u = url ?: return
+                if (channel == ChannelType.VIVO && isVivoCallback(u)) {
+                    completeVivo(u)
+                } else if (channel == ChannelType.MYAPP_QQ) {
+                    handleNavigationUrl(u)
+                }
+            }
+        }
+    }
+
+    private fun startLoading() {
+        val wv = webView ?: return
+        val externalQrWebUrl = qrWebUrl
+        if (!externalQrWebUrl.isNullOrBlank() && (channel == ChannelType.HUAWEI || channel == ChannelType.HONOR)) {
+            statusView.text = "请在下方登录并确认授权（完成后自动返回）"
+            wv.loadUrl(externalQrWebUrl)
+            startQrWebPolling()
+            return
+        }
+        when (channel) {
+            ChannelType.M4399 -> {
+                Thread {
+                    runCatching {
+                        ProxyLog.add("[4399] 请求登录页...")
+                        M4399ChannelProvider.requestLoginUrl(this, gameKey, config)
+                    }.onSuccess { loginUrl ->
+                        runOnUiThread {
+                            statusView.text = "请在下方完成 4399 账号登录"
+                            wv.loadUrl(loginUrl)
+                        }
+                    }.onFailure { err ->
+                        ProxyLog.add("[4399] 获取登录页失败: ${err.message}")
+                        runOnUiThread {
+                            statusView.text = "获取失败: ${err.message}"
+                            Toast.makeText(this, err.message ?: "获取失败", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.start()
+            }
+            ChannelType.VIVO -> {
+                statusView.text = "请在下方登录 VIVO 账号"
+                wv.loadUrl(VivoChannelProvider.LOGIN_URL)
+            }
+            ChannelType.OPPO -> {
+                statusView.text = "请在下方登录 OPPO 欢太账号"
+                wv.loadUrl(OppoChannelProvider.LOGIN_URL)
+            }
+            ChannelType.MYAPP_QQ -> {
+                statusView.text = "请在下方完成 QQ 账号授权"
+                wv.loadUrl(MyAppQqChannelProvider.buildLoginUrl(config))
+            }
+            else -> finish()
+        }
+    }
+
+    // ── OPPO HeytapNativeApi JSBridge ───────────────────────────────────
+
+    private inner class OppoNativeBridge(
+        private val dev: OppoChannelProvider.OppoDeviceState,
+        private val isPopup: Boolean,
+    ) {
+        @JavascriptInterface
+        fun getNavBarType(): Int = 0
+
+        @JavascriptInterface
+        fun invoke(method: String?, paramStr: String?, callbackId: String?): Boolean {
+            val m = method.orEmpty()
+            val cb = callbackId?.takeIf { it.isNotBlank() && it != "null" && it != "undefined" }
+            val paramObj = runCatching {
+                if (!paramStr.isNullOrBlank()) JSONObject(paramStr) else JSONObject()
+            }.getOrDefault(JSONObject())
+
+            if (m == "vip.makeToast") {
+                val content = paramObj.optString("content")
+                if (content.isNotBlank()) {
+                    runOnUiThread { Toast.makeText(this@ChannelWebLoginActivity, content, Toast.LENGTH_LONG).show() }
+                }
+                sendJsCallback(isPopup, cb, JSONObject().put("code", 0).put("msg", "success!").put("data", JSONObject()))
+                return true
+            }
+
+            if (m == "vip.openAndObserveWebview") {
+                val url = paramObj.optString("content")
+                if (url.isBlank()) {
+                    sendJsCallback(
+                        isPopup,
+                        cb,
+                        JSONObject().put("code", 5999).put("msg", "content is empty").put("data", JSONObject()),
+                    )
+                    return true
+                }
+                pendingObservedCallbackId = cb
+                runOnUiThread { openOppoPopupWebView(url) }
+                return true
+            }
+
+            if (m == "account.CallMethodExecutor") {
+                pendingCallExecutorCallbackId = cb
+                pendingCallExecutorBusinessId = paramObj.optString("businessId")
+                runOnUiThread { statusView.text = "正在拉起 OPPO 安全校验..." }
+                Thread {
+                    runCatching {
+                        OppoChannelProvider.buildVerifyUrlFromCallExecutor(dev, paramObj)
+                    }.onSuccess { verifyUrl ->
+                        runOnUiThread { openOppoPopupWebView(verifyUrl) }
+                    }.onFailure { err ->
+                        ProxyLog.add("[OPPO] 安全校验初始化失败: ${err.message}")
+                        runOnUiThread {
+                            statusView.text = "安全校验失败: ${err.message}"
+                            Toast.makeText(this@ChannelWebLoginActivity, err.message ?: "安全校验失败", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.start()
+                return true
+            }
+
+            if (m == "vip.onFinish" && isPopup) {
+                val obsCb = pendingObservedCallbackId
+                if (obsCb != null) {
+                    pendingObservedCallbackId = null
+                    sendJsCallback(
+                        targetPopup = false,
+                        callbackId = obsCb,
+                        payload = JSONObject().put("code", 0).put("msg", "success!").put("data", paramObj),
+                    )
+                    runOnUiThread { closeOppoPopupWebView(triggerRefresh = false) }
+                    return true
+                }
+                val ticket = paramObj.optJSONObject("data")?.optString("ticket").orEmpty()
+                val execCb = pendingCallExecutorCallbackId
+                if (paramObj.optString("code") == "200" && ticket.isNotBlank() && !execCb.isNullOrBlank()) {
+                    val cbPayload = JSONObject().apply {
+                        put("code", 0)
+                        put("msg", "success!")
+                        put(
+                            "data",
+                            JSONObject().apply {
+                                put("businessId", pendingCallExecutorBusinessId)
+                                put("code", "VERIFY_RESULT_CODE_SUCCESS")
+                                put("msg", "success")
+                                put("requestCode", "")
+                                put("ticket", ticket)
+                            },
+                        )
+                    }
+                    pendingCallExecutorCallbackId = null
+                    pendingCallExecutorBusinessId = ""
+                    sendJsCallback(targetPopup = false, callbackId = execCb, payload = cbPayload)
+                    runOnUiThread { closeOppoPopupWebView(triggerRefresh = true) }
+                    return true
+                }
+                val operate = paramObj.optJSONObject("data")?.optJSONObject("operate")
+                if (operate?.optString("operateType") == "loginVerify" &&
+                    operate.optBoolean("operateSuccess", false) &&
+                    paramObj.optJSONObject("data")?.optBoolean("needResult", false) == true
+                ) {
+                    runOnUiThread { closeOppoPopupWebView(triggerRefresh = true) }
+                }
+                return true
+            }
+
+            if ((m == "vip.onFinish" || m == "accountExternalSdk.setToken") && !isPopup) {
+                val loginResp = paramObj.optJSONObject("loginResp") ?: paramObj
+                if (loginResp.optJSONObject("accountToken")?.optString("idToken")?.isNotBlank() == true) {
+                    completeOppo(loginResp)
+                }
+                sendJsCallback(isPopup, cb, JSONObject().put("code", 0).put("msg", "success!").put("data", JSONObject()))
+                return true
+            }
+
+            val result = OppoChannelProvider.buildMockMethodResult(m, dev)
+            sendJsCallback(isPopup, cb, result)
+            return true
+        }
+    }
+
+    private fun sendJsCallback(targetPopup: Boolean, callbackId: String?, payload: JSONObject) {
+        if (callbackId.isNullOrBlank()) return
+        val cbLiteral = JSONObject.quote(callbackId)
+        val payloadLiteral = JSONObject.quote(payload.toString())
+        val script =
+            "(function(){try{if(window.HeytapJsApi&&typeof window.HeytapJsApi.callback==='function'){" +
+                "window.HeytapJsApi.callback($cbLiteral,$payloadLiteral);" +
+                "}}catch(e){}})();"
+        runOnUiThread {
+            val target = if (targetPopup) popupWebView else webView
+            target?.evaluateJavascript(script, null)
+        }
+    }
+
+    private fun openOppoPopupWebView(url: String) {
+        closeOppoPopupWebView(triggerRefresh = false)
+        val container = webContainer ?: return
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#334155"))
+            setPadding(24, 16, 24, 16)
+        }
+        val title = TextView(this).apply {
+            text = "OPPO 安全校验"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+        }
+        val backBtn = Button(this).apply {
+            text = "返回"
+            textSize = 12f
+            setOnClickListener {
+                val obsCb = pendingObservedCallbackId
+                pendingObservedCallbackId = null
+                if (obsCb != null) {
+                    sendJsCallback(
+                        targetPopup = false,
+                        callbackId = obsCb,
+                        payload = JSONObject().put("code", 0).put("msg", "success!").put("data", JSONObject()),
+                    )
+                    closeOppoPopupWebView(triggerRefresh = false)
+                } else {
+                    closeOppoPopupWebView(triggerRefresh = true)
+                }
+            }
+        }
+        bar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(backBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val child = WebView(this)
+        configureWebView(child, isPopup = true)
+        wrapper.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        wrapper.addView(child, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        container.addView(
+            wrapper,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        popupContainer = wrapper
+        popupWebView = child
+        child.loadUrl(url)
+    }
+
+    private fun closeOppoPopupWebView(triggerRefresh: Boolean) {
+        popupWebView?.destroy()
+        popupWebView = null
+        popupContainer?.let { webContainer?.removeView(it) }
+        popupContainer = null
+        if (triggerRefresh) {
+            webView?.evaluateJavascript("if(window.onRefresh){window.onRefresh();}", null)
+        }
+    }
+
+    private fun completeOppo(loginResp: JSONObject) {
+        if (!handled.compareAndSet(false, true)) return
+        runOnUiThread {
+            closeOppoPopupWebView(triggerRefresh = false)
+            statusView.text = "已捕获 OPPO 授权，正在获取账号角色..."
+        }
+        Thread {
+            runCatching {
+                OppoChannelProvider.completeWebLogin(this, gameKey, config, loginResp)
+            }.onSuccess { nick ->
+                ProxyLog.add("[OPPO] 登录成功: $nick")
+                runOnUiThread { finishWithSuccess(nick) }
+            }.onFailure { err ->
+                handled.set(false)
+                ProxyLog.add("[OPPO] 授权失败: ${err.message}")
+                runOnUiThread {
+                    statusView.text = "OPPO 授权失败: ${err.message}"
+                    Toast.makeText(this, err.message ?: "OPPO 授权失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    // ── Huawei / Honor Same-Device QR Web Polling ───────────────────────
+
+    private fun startQrWebPolling() {
+        pollingActive.set(true)
+        Thread {
+            while (pollingActive.get() && !handled.get() && !isFinishing) {
+                try {
+                    Thread.sleep(1800L)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                if (!pollingActive.get() || handled.get() || isFinishing) break
+                val poll = runCatching {
+                    ChannelSessionManager.pollQr(this, gameKey, config)
+                }.getOrNull() ?: continue
+                when (poll) {
+                    is QrPollResult.Success -> {
+                        if (handled.compareAndSet(false, true)) {
+                            pollingActive.set(false)
+                            runOnUiThread { finishWithSuccess(poll.nick) }
+                        }
+                        break
+                    }
+                    is QrPollResult.Expired -> {
+                        pollingActive.set(false)
+                        runOnUiThread { statusView.text = poll.message }
+                        break
+                    }
+                    is QrPollResult.Error -> {
+                        pollingActive.set(false)
+                        runOnUiThread { statusView.text = poll.message }
+                        break
+                    }
+                    is QrPollResult.Scanned -> {
+                        runOnUiThread { statusView.text = poll.message }
+                    }
+                    is QrPollResult.Pending -> Unit
+                }
+            }
+        }.start()
+    }
+
+    // ── 4399 / VIVO / MyApp QQ URL Navigation Interception ──────────────
+
+    private fun handleNavigationUrl(url: String): Boolean {
+        when (channel) {
+            ChannelType.M4399 -> {
+                if (url.startsWith(M4399ChannelProvider.CALLBACK_PREFIX)) {
+                    complete4399(url)
+                    return true
+                }
+            }
+            ChannelType.VIVO -> {
+                if (isVivoCallback(url)) {
+                    completeVivo(url)
+                    return true
+                }
+            }
+            ChannelType.MYAPP_QQ -> {
+                if (url.contains("tauth.qq.com") && url.contains("code=")) {
+                    val query = ChannelHttp.parseQuery(url.substringAfter('?', ""))
+                    val code = query["code"].orEmpty()
+                    if (code.isNotBlank()) {
+                        completeMyAppQqCode(code, query["pf"].orEmpty(), query["pfkey"].orEmpty())
+                        return true
+                    }
+                }
+                val parsed = Uri.parse(url)
+                if (parsed.host == "imgcache.qq.com" && parsed.path == "/open/connect/widget/mobile/login/proxy.htm") {
+                    val frag = ChannelHttp.parseQuery(parsed.fragment.orEmpty())
+                    val at = frag["access_token"].orEmpty()
+                    val openid = frag["openid"].orEmpty()
+                    if (at.isNotBlank() && openid.isNotBlank()) {
+                        completeMyAppQqImplicit(
+                            accessToken = at,
+                            openid = openid,
+                            payToken = frag["pay_token"].orEmpty(),
+                            expiresIn = frag["expires_in"]?.toLongOrNull() ?: 7200L,
+                        )
+                        return true
+                    }
+                }
+                if (url.startsWith("auth://")) {
+                    return true
+                }
+            }
+            else -> Unit
+        }
+        return false
+    }
+
+    private fun isVivoCallback(url: String): Boolean {
+        if (!url.startsWith(VivoChannelProvider.CALLBACK_PREFIX)) return false
+        return Uri.parse(url).getQueryParameter("openid")?.isNotBlank() == true
+    }
+
+    private fun complete4399(callbackUrl: String) {
+        if (!handled.compareAndSet(false, true)) return
+        val cookies = CookieManager.getInstance().getCookie(callbackUrl)
+        runOnUiThread { statusView.text = "已捕获 4399 回调，正在换取凭据..." }
+        Thread {
+            runCatching {
+                M4399ChannelProvider.handleCallback(this, gameKey, config, callbackUrl, cookies)
+            }.onSuccess { nick ->
+                ProxyLog.add("[4399] 登录成功: $nick")
+                runOnUiThread { finishWithSuccess(nick) }
+            }.onFailure { err ->
+                handled.set(false)
+                ProxyLog.add("[4399] 回调失败: ${err.message}")
+                runOnUiThread {
+                    statusView.text = "回调失败: ${err.message}"
+                    Toast.makeText(this, err.message ?: "回调失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun completeVivo(callbackUrl: String) {
+        if (!handled.compareAndSet(false, true)) return
+        CookieManager.getInstance().flush()
+        val cookies = CookieManager.getInstance().getCookie(callbackUrl)
+            ?: CookieManager.getInstance().getCookie("https://joint.vivo.com.cn")
+        runOnUiThread { statusView.text = "已捕获 VIVO 回调，正在拉取小号列表..." }
+        Thread {
+            runCatching {
+                VivoChannelProvider.handleCallback(this, gameKey, config, callbackUrl, cookies)
+            }.onSuccess { nick ->
+                ProxyLog.add("[VIVO] 登录成功: $nick")
+                runOnUiThread { finishWithSuccess(nick) }
+            }.onFailure { err ->
+                handled.set(false)
+                ProxyLog.add("[VIVO] 回调失败: ${err.message}")
+                runOnUiThread {
+                    statusView.text = "拉取失败: ${err.message}"
+                    Toast.makeText(this, err.message ?: "拉取失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun completeMyAppQqCode(code: String, pf: String, pfKey: String) {
+        if (!handled.compareAndSet(false, true)) return
+        runOnUiThread { statusView.text = "正在交换 QQ 授权码..." }
+        Thread {
+            runCatching {
+                MyAppQqChannelProvider.handleCodeCallback(this, gameKey, config, code, pf, pfKey)
+            }.onSuccess { nick ->
+                ProxyLog.add("[应用宝QQ] 登录成功: $nick")
+                runOnUiThread { finishWithSuccess(nick) }
+            }.onFailure { err ->
+                handled.set(false)
+                ProxyLog.add("[应用宝QQ] 交换失败: ${err.message}")
+                runOnUiThread {
+                    statusView.text = "登录失败: ${err.message}"
+                    Toast.makeText(this, err.message ?: "登录失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun completeMyAppQqImplicit(accessToken: String, openid: String, payToken: String, expiresIn: Long) {
+        if (!handled.compareAndSet(false, true)) return
+        runOnUiThread { statusView.text = "正在校验 QQ 凭据..." }
+        Thread {
+            runCatching {
+                MyAppQqChannelProvider.handleImplicitCallback(this, gameKey, config, accessToken, openid, payToken, expiresIn)
+            }.onSuccess { nick ->
+                ProxyLog.add("[应用宝QQ] 登录成功: $nick")
+                runOnUiThread { finishWithSuccess(nick) }
+            }.onFailure { err ->
+                handled.set(false)
+                ProxyLog.add("[应用宝QQ] 校验失败: ${err.message}")
+                runOnUiThread {
+                    statusView.text = "登录失败: ${err.message}"
+                    Toast.makeText(this, err.message ?: "登录失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun finishWithSuccess(nick: String) {
+        Toast.makeText(this, "${channel.displayName} 登录成功：$nick", Toast.LENGTH_SHORT).show()
+        setResult(
+            RESULT_OK,
+            Intent().apply {
+                putExtra(EXTRA_CHANNEL_ID, channel.id)
+                putExtra(EXTRA_NICK, nick)
+            },
+        )
+        finish()
+    }
+
+    override fun onDestroy() {
+        pollingActive.set(false)
+        closeOppoPopupWebView(triggerRefresh = false)
+        webView?.destroy()
+        webView = null
+        super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_CHANNEL_ID = "extra_channel_id"
+        const val EXTRA_PACKAGE_NAME = "extra_package_name"
+        const val EXTRA_GAME_ID = "extra_game_id"
+        const val EXTRA_QR_WEB_URL = "extra_qr_web_url"
+        const val EXTRA_NICK = "extra_nick"
+
+        fun createIntent(
+            context: Context,
+            channel: ChannelType,
+            packageName: String,
+            detectedGameId: String?,
+            qrWebUrl: String? = null,
+        ): Intent = Intent(context, ChannelWebLoginActivity::class.java).apply {
+            putExtra(EXTRA_CHANNEL_ID, channel.id)
+            putExtra(EXTRA_PACKAGE_NAME, packageName)
+            if (!detectedGameId.isNullOrBlank()) putExtra(EXTRA_GAME_ID, detectedGameId)
+            if (!qrWebUrl.isNullOrBlank()) putExtra(EXTRA_QR_WEB_URL, qrWebUrl)
+        }
+    }
+}

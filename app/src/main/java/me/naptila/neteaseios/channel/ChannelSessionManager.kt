@@ -1,0 +1,56 @@
+package me.naptila.neteaseios.channel
+
+import android.content.Context
+import me.naptila.neteaseios.channel.provider.BilibiliChannelProvider
+import me.naptila.neteaseios.channel.provider.HonorChannelProvider
+import me.naptila.neteaseios.channel.provider.HuaweiChannelProvider
+import me.naptila.neteaseios.channel.provider.M4399ChannelProvider
+import me.naptila.neteaseios.channel.provider.MyAppQqChannelProvider
+import me.naptila.neteaseios.channel.provider.MyAppWeChatChannelProvider
+import me.naptila.neteaseios.channel.provider.OppoChannelProvider
+import me.naptila.neteaseios.channel.provider.UcChannelProvider
+import me.naptila.neteaseios.channel.provider.VivoChannelProvider
+
+internal object ChannelSessionManager {
+    fun prepareSession(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+    ): ChannelSession? = when (config.channel) {
+        ChannelType.M4399 -> M4399ChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.BILIBILI -> BilibiliChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.HUAWEI -> HuaweiChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.HONOR -> HonorChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.VIVO -> VivoChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.OPPO -> OppoChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.MYAPP -> MyAppWeChatChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.MYAPP_QQ -> MyAppQqChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.UC -> UcChannelProvider.prepareSession(context, gameKey, config)
+    }
+
+    fun startQr(context: Context, gameKey: String, config: ChannelConfig): QrStartResult = when (config.channel) {
+        ChannelType.BILIBILI -> BilibiliChannelProvider.startQr(gameKey, config)
+        ChannelType.HUAWEI -> HuaweiChannelProvider.startQr(context, gameKey)
+        ChannelType.HONOR -> HonorChannelProvider.startQr(context, gameKey)
+        ChannelType.MYAPP -> MyAppWeChatChannelProvider.startQr(gameKey, config)
+        else -> error("渠道 ${config.channel.displayName} 不支持二维码登录")
+    }
+
+    fun pollQr(context: Context, gameKey: String, config: ChannelConfig): QrPollResult = when (config.channel) {
+        ChannelType.BILIBILI -> BilibiliChannelProvider.pollQr(context, gameKey, config)
+        ChannelType.HUAWEI -> HuaweiChannelProvider.pollQr(context, gameKey)
+        ChannelType.HONOR -> HonorChannelProvider.pollQr(context, gameKey, config)
+        ChannelType.MYAPP -> MyAppWeChatChannelProvider.pollQr(context, gameKey, config)
+        else -> QrPollResult.Error("渠道 ${config.channel.displayName} 不支持二维码轮询")
+    }
+
+    fun cancelQr(gameKey: String, channel: ChannelType) {
+        when (channel) {
+            ChannelType.BILIBILI -> BilibiliChannelProvider.cancelQr(gameKey)
+            ChannelType.HUAWEI -> HuaweiChannelProvider.cancelQr(gameKey)
+            ChannelType.HONOR -> HonorChannelProvider.cancelQr(gameKey)
+            ChannelType.MYAPP -> MyAppWeChatChannelProvider.cancelQr(gameKey)
+            else -> Unit
+        }
+    }
+}
