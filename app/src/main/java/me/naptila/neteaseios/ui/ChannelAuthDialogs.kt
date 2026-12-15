@@ -83,10 +83,13 @@ internal fun QrChannelLoginDialog(
     var tipText by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf("正在获取二维码…") }
     var terminalError by remember { mutableStateOf(false) }
+    var handedOffToWeb by remember { mutableStateOf(false) }
 
     DisposableEffect(gameKey, channel) {
         onDispose {
-            ChannelSessionManager.cancelQr(gameKey, channel)
+            if (!handedOffToWeb) {
+                ChannelSessionManager.cancelQr(gameKey, channel)
+            }
         }
     }
 
@@ -220,7 +223,10 @@ internal fun QrChannelLoginDialog(
                 val sameDeviceUrl = webUrl
                 if (!sameDeviceUrl.isNullOrBlank()) {
                     Button(
-                        onClick = { onOpenSameDeviceWeb(sameDeviceUrl) },
+                        onClick = {
+                            handedOffToWeb = true
+                            onOpenSameDeviceWeb(sameDeviceUrl)
+                        },
                         shape = RoundedCornerShape(13.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {

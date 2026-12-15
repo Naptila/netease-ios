@@ -31,6 +31,7 @@ import me.naptila.neteaseios.channel.provider.M4399ChannelProvider
 import me.naptila.neteaseios.channel.provider.MyAppQqChannelProvider
 import me.naptila.neteaseios.channel.provider.OppoChannelProvider
 import me.naptila.neteaseios.channel.provider.VivoChannelProvider
+import me.naptila.neteaseios.proxy.ProxyDebugFlags
 import me.naptila.neteaseios.proxy.ProxyLog
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -478,6 +479,9 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
 
     private fun startQrWebPolling() {
         pollingActive.set(true)
+        if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+            ProxyLog.add("[DBG][${channel.shortName}] 本机网页开始轮询授权状态 (gameKey=$gameKey)")
+        }
         Thread {
             while (pollingActive.get() && !handled.get() && !isFinishing) {
                 try {
@@ -488,9 +492,17 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                 if (!pollingActive.get() || handled.get() || isFinishing) break
                 val poll = runCatching {
                     ChannelSessionManager.pollQr(this, gameKey, config)
-                }.getOrNull() ?: continue
+                }.getOrElse { err ->
+                    if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                        ProxyLog.add("[DBG][${channel.shortName}] 轮询异常: ${err.message}")
+                    }
+                    null
+                } ?: continue
                 when (poll) {
                     is QrPollResult.Success -> {
+                        if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                            ProxyLog.add("[DBG][${channel.shortName}] 本机网页轮询成功")
+                        }
                         if (handled.compareAndSet(false, true)) {
                             pollingActive.set(false)
                             runOnUiThread { finishWithSuccess(poll.nick) }
@@ -498,11 +510,17 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                         break
                     }
                     is QrPollResult.Expired -> {
+                        if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                            ProxyLog.add("[DBG][${channel.shortName}] 轮询过期: ${poll.message}")
+                        }
                         pollingActive.set(false)
                         runOnUiThread { statusView.text = poll.message }
                         break
                     }
                     is QrPollResult.Error -> {
+                        if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                            ProxyLog.add("[DBG][${channel.shortName}] 轮询错误: ${poll.message}")
+                        }
                         pollingActive.set(false)
                         runOnUiThread { statusView.text = poll.message }
                         break
@@ -668,6 +686,9 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
 
     override fun onDestroy() {
         pollingActive.set(false)
+        if (!qrWebUrl.isNullOrBlank() && !handled.get() && isFinishing) {
+            ChannelSessionManager.cancelQr(gameKey, channel)
+        }
         closeOppoPopupWebView(triggerRefresh = false)
         webView?.destroy()
         webView = null

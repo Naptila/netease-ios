@@ -9,6 +9,8 @@ import me.naptila.neteaseios.channel.QrPollResult
 import me.naptila.neteaseios.channel.QrStartResult
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import me.naptila.neteaseios.channel.net.HttpResp
+import me.naptila.neteaseios.proxy.ProxyDebugFlags
+import me.naptila.neteaseios.proxy.ProxyLog
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -101,7 +103,15 @@ internal object HuaweiChannelProvider {
         val scan = runCatching { JSONObject(resp.body) }.getOrDefault(JSONObject())
         val userId = scan.optString("userID")
         if (userId.isBlank()) {
+            if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                val keys = scan.keys().asSequence().toList().joinToString(",")
+                val rc = scan.optString("resultCode").ifBlank { scan.optString("errorCode") }
+                ProxyLog.add("[DBG][华为] async HTTP ${resp.statusCode} pending (rc=$rc, keys=[$keys])")
+            }
             return QrPollResult.Pending("等待华为账号扫码/网页确认...")
+        }
+        if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+            ProxyLog.add("[DBG][华为] async 已拿到授权，开始 loginByQrCode (site=${scan.optString("siteID", "1")}, acctType=${scan.optString("accountType", "0")})")
         }
 
         val dev = ensureDevice(context, gameKey)
@@ -128,7 +138,12 @@ internal object HuaweiChannelProvider {
         val (exResp, _) = hwPost(exUrl, xml, "text/html; charset=UTF-8", p.cookies)
         val st = ChannelHttp.parseXmlTag(exResp.body, "serviceToken")
         if (st.isBlank()) {
-            return QrPollResult.Error("华为换取 serviceToken 失败")
+            val errCode = ChannelHttp.parseXmlTag(exResp.body, "errorCode")
+            val errDesc = ChannelHttp.parseXmlTag(exResp.body, "errorDesc")
+            if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                ProxyLog.add("[DBG][华为] loginByQrCode 失败: HTTP ${exResp.statusCode} errCode=$errCode errDesc=$errDesc")
+            }
+            return QrPollResult.Error("华为换取 serviceToken 失败" + if (errCode.isNotBlank()) " ($errCode)" else "")
         }
         val nick = ChannelHttp.parseXmlTag(exResp.body, "nickName")
             .ifBlank { scan.optString("userAccount").ifBlank { userId } }
