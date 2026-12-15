@@ -75,6 +75,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.naptila.neteaseios.R
 import me.naptila.neteaseios.bridge.GameSpec
+import me.naptila.neteaseios.bridge.GameTransportDetection
 import me.naptila.neteaseios.bridge.GameTarget
 import me.naptila.neteaseios.bridge.InstalledGame
 import me.naptila.neteaseios.bridge.SeedTransportMode
@@ -121,6 +122,8 @@ internal data class BridgeUiState(
     val submittedCurrent: Boolean = false,
     val unconfirmedCurrent: Boolean = false,
     val transportMode: SeedTransportMode = SeedTransportMode.STANDARD,
+    val automaticTransport: Boolean = true,
+    val transportDetection: GameTransportDetection = GameTransportDetection(),
     val nonEmptyToken: Boolean = false,
     val rememberAccount: Boolean = false,
     val safAuthorized: Boolean = false,
@@ -151,7 +154,7 @@ internal fun BridgeScreen(
     onOpenGame: () -> Unit,
     onSelectInstalledGame: (InstalledGame) -> Unit,
     onRefreshApps: () -> Unit,
-    onSelectTransportMode: (SeedTransportMode) -> Unit,
+    onSelectTransportMode: (SeedTransportMode?) -> Unit,
     onToggleNonEmptyToken: (Boolean) -> Unit,
     onToggleRememberAccount: (Boolean) -> Unit,
     onAuthorizeSafDirectory: () -> Unit,
@@ -599,6 +602,8 @@ private fun HeroHeaderCard(
                         when {
                             state.submittedCurrent -> "已准备就绪" to StatusTone.Success
                             state.unconfirmedCurrent -> "已发送 · 待核对" to StatusTone.Warning
+                            state.transportDetection.bridgeBlocked -> "网页桥不可用" to StatusTone.Warning
+                            state.automaticTransport && state.transportDetection.recommendedMode == null -> "方式待确认" to StatusTone.Warning
                             state.transportMode == SeedTransportMode.SAF_MEDIA -> {
                                 if (state.safAuthorized) "目录已授权" to StatusTone.Success
                                 else "目录待授权" to StatusTone.Warning
@@ -971,7 +976,7 @@ private fun StatusFeedbackBanner(
 private fun PrepareIosCard(
     state: BridgeUiState,
     dark: Boolean,
-    onSelectTransportMode: (SeedTransportMode) -> Unit,
+    onSelectTransportMode: (SeedTransportMode?) -> Unit,
     onToggleNonEmptyToken: (Boolean) -> Unit,
     onToggleRememberAccount: (Boolean) -> Unit,
     onAuthorizeSafDirectory: () -> Unit,
@@ -1018,24 +1023,37 @@ private fun PrepareIosCard(
                 )
             }
 
+            val resolvedMode = if (state.automaticTransport) state.transportDetection.recommendedMode else state.transportMode
+            val modeName = when (resolvedMode) {
+                SeedTransportMode.STANDARD -> "标准缓存"
+                SeedTransportMode.SAF_MEDIA -> "共享目录"
+                null -> "待确认"
+            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TransportModeOptionItem(
-                    title = "标准缓存（默认）",
+                    title = "自动识别（推荐）",
+                    description = if (hasGame) "推荐：$modeName · ${state.transportDetection.summary}" else "选择游戏后检测组件",
+                    selected = state.automaticTransport,
+                    enabled = !state.busy && hasGame,
+                    onClick = { onSelectTransportMode(null) }
+                )
+                TransportModeOptionItem(
+                    title = "标准缓存",
                     description = "适用于光·遇等大多数官服游戏",
-                    selected = state.transportMode == SeedTransportMode.STANDARD,
-                    enabled = !state.busy,
+                    selected = !state.automaticTransport && state.transportMode == SeedTransportMode.STANDARD,
+                    enabled = !state.busy && hasGame,
                     onClick = { onSelectTransportMode(SeedTransportMode.STANDARD) }
                 )
 
                 TransportModeOptionItem(
                     title = "共享目录（SAF · 阴阳师适用）",
                     description = "授权 Android/media 写入，适配无缓存接口游戏",
-                    selected = state.transportMode == SeedTransportMode.SAF_MEDIA,
-                    enabled = !state.busy,
+                    selected = !state.automaticTransport && state.transportMode == SeedTransportMode.SAF_MEDIA,
+                    enabled = !state.busy && hasGame,
                     onClick = { onSelectTransportMode(SeedTransportMode.SAF_MEDIA) }
                 )
 
-                if (state.transportMode == SeedTransportMode.SAF_MEDIA) {
+                if (resolvedMode == SeedTransportMode.SAF_MEDIA) {
                     val authToneFg = if (state.safAuthorized) {
                         if (dark) StatusSuccessDark else StatusSuccessLight
                     } else {
@@ -1097,7 +1115,8 @@ private fun PrepareIosCard(
 
             Button(
                 onClick = onPrepareIosLogin,
-                enabled = !state.busy,
+                enabled = !state.busy && (!hasGame ||
+                    (state.currentGame?.installed == true && !state.transportDetection.bridgeBlocked && resolvedMode != null)),
                 shape = RoundedCornerShape(15.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = scheme.primary),
                 contentPadding = PaddingValues(vertical = 15.dp, horizontal = 20.dp),
