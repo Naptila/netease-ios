@@ -41,10 +41,17 @@ internal object SeedStorage {
         return SeedTransportMode.fromPref(raw)
     }
 
-    fun setTransportMode(context: Context, packageName: String, mode: SeedTransportMode) {
-        MpayBridgeSession.prefs(context).edit()
-            .putString("seed_mode_$packageName", mode.prefValue)
-            .apply()
+    // No saved override means automatic. Existing explicit choices remain unchanged.
+    fun getTransportOverride(context: Context, packageName: String): SeedTransportMode? {
+        val raw = MpayBridgeSession.prefs(context).getString("seed_mode_$packageName", null)
+        return SeedTransportMode.entries.firstOrNull { it.prefValue == raw }
+    }
+
+    fun setTransportMode(context: Context, packageName: String, mode: SeedTransportMode?) {
+        val editor = MpayBridgeSession.prefs(context).edit()
+        if (mode == null) editor.remove("seed_mode_$packageName")
+        else editor.putString("seed_mode_$packageName", mode.prefValue)
+        editor.apply()
     }
 
     fun isNonEmptyTokenEnabled(context: Context, packageName: String): Boolean =
