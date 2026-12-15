@@ -1,5 +1,6 @@
 package me.naptila.neteaseios.bridge
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -15,6 +16,34 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.text.Collator
 import java.util.Locale
+
+enum class ComponentAvailability { AVAILABLE, ABSENT, RESTRICTED, UNKNOWN }
+
+data class GameTransportDetection(
+    val bridge: ComponentAvailability = ComponentAvailability.UNKNOWN,
+    val cache: ComponentAvailability = ComponentAvailability.UNKNOWN
+) {
+    val recommendedMode: SeedTransportMode?
+        get() = if (bridge != ComponentAvailability.AVAILABLE) null else when (cache) {
+            ComponentAvailability.AVAILABLE -> SeedTransportMode.STANDARD
+            ComponentAvailability.ABSENT -> SeedTransportMode.SAF_MEDIA
+            else -> null
+        }
+
+    val summary: String
+        get() = when {
+            bridge == ComponentAvailability.ABSENT -> "未检测到所需游戏网页桥"
+            bridge == ComponentAvailability.RESTRICTED -> "游戏网页桥未开放或受限"
+            bridge == ComponentAvailability.UNKNOWN -> "无法确认游戏网页桥状态"
+            cache == ComponentAvailability.AVAILABLE -> "检测到开放的缓存接口"
+            cache == ComponentAvailability.ABSENT -> "未检测到缓存接口"
+            cache == ComponentAvailability.RESTRICTED -> "缓存接口存在但受限，请手动确认"
+            else -> "无法确认缓存接口，请手动选择"
+        }
+
+    val bridgeBlocked: Boolean
+        get() = bridge == ComponentAvailability.ABSENT || bridge == ComponentAvailability.RESTRICTED
+}
 
 data class InstalledGame(
     val spec: GameSpec,
@@ -38,6 +67,68 @@ data class GameTarget(
 
     companion object {
         private val iconCache = LruCache<String, ImageBitmap>(80)
+
+        /** Inspect installed component metadata only; no file or account access. */
+        @Suppress("DEPRECATION")
+        fun detectTransport(context: Context, spec: GameSpec): GameTransportDetection {
+            val pm = context.packageManager
+            if (!BridgeProtocol.isValidPackageName(spec.packageName)) return GameTransportDetection()
+            val pkg = spec.packageName
+            // An unavailable package is not evidence of absent components.
+            val selected = try {
+                getPackageInfo(pm, pkg)
+            } catch (_: Exception) {
+                return GameTransportDetection()
+            }
+            val app = selected.applicationInfo ?: return GameTransportDetection()
+            if (selected.packageName != pkg) return GameTransportDetection()
+            if (!app.enabled) return GameTransportDetection(bridge = ComponentAvailability.RESTRICTED)
+            fun allowed(permission: String?): Boolean = permission.isNullOrEmpty() ||
+                pm.checkPermission(permission, context.packageName) == PackageManager.PERMISSION_GRANTED
+
+            val bridge = try {
+                val info = pm.getActivityInfo(ComponentName(pkg, spec.gmActivity), 0)
+                if (info.packageName == pkg && info.exported && info.enabled &&
+                    info.applicationInfo.enabled && allowed(info.permission)
+                ) ComponentAvailability.AVAILABLE else ComponentAvailability.RESTRICTED
+            } catch (_: PackageManager.NameNotFoundException) {
+                try {
+                    pm.getActivityInfo(ComponentName(pkg, spec.gmActivity), PackageManager.MATCH_DISABLED_COMPONENTS)
+                    ComponentAvailability.RESTRICTED
+                } catch (_: PackageManager.NameNotFoundException) {
+                    ComponentAvailability.ABSENT
+                } catch (_: Exception) {
+                    ComponentAvailability.UNKNOWN
+                }
+            } catch (_: Exception) {
+                ComponentAvailability.UNKNOWN
+            }
+
+            val cache = try {
+                val packageInfo = pm.getPackageInfo(
+                    pkg, PackageManager.GET_PROVIDERS or PackageManager.MATCH_DISABLED_COMPONENTS
+                )
+                val declared = packageInfo.providers.orEmpty().firstOrNull {
+                    it.authority.orEmpty().split(';').contains(spec.cacheAuthority)
+                }
+                val resolved = pm.resolveContentProvider(spec.cacheAuthority, 0)
+                when {
+                    declared == null && resolved == null -> ComponentAvailability.ABSENT
+                    declared == null || resolved == null -> ComponentAvailability.RESTRICTED
+                    declared.packageName != pkg || resolved.packageName != pkg ||
+                        !declared.exported || !declared.enabled || !resolved.exported || !resolved.enabled ||
+                        !resolved.applicationInfo.enabled || !allowed(resolved.readPermission) ||
+                        !allowed(resolved.writePermission) ||
+                        resolved.pathPermissions.orEmpty().any {
+                            !allowed(it.readPermission) || !allowed(it.writePermission)
+                        } -> ComponentAvailability.RESTRICTED
+                    else -> ComponentAvailability.AVAILABLE
+                }
+            } catch (_: Exception) {
+                ComponentAvailability.UNKNOWN
+            }
+            return GameTransportDetection(bridge, cache)
+        }
 
         fun verify(context: Context, spec: GameSpec): GameTarget {
             val pm = context.packageManager
