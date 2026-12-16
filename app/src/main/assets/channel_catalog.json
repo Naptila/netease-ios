@@ -498,7 +498,6 @@
       }
     },
     "h18": {
-      "name": "猫和老鼠",
       "packages": [
         "com.netease.tomX",
         "com.netease.tom"
@@ -854,7 +853,6 @@
       }
     },
     "ma75": {
-      "name": "光·遇",
       "package": "com.netease.sky",
       "channels": {
         "nearme_vivo": {
