@@ -1,8 +1,8 @@
 {
-  "version": "2.0.2",
-  "config_version": 1,
+  "version": "2.0.3",
+  "config_version": 2,
   "updated_at": "2026-12-16",
-  "changelog": "新增官服扫码「记住账号」开关，支持扫码按所选平台登录并自由控制是否留号",
+  "changelog": "1. 修复《阴阳师：百闻牌》等旧版 MPay 游戏直登与扫码无法进入 iOS 官服的问题\n2. 新增《猫和老鼠》应用宝（微信/QQ）、九游、4399 渠道服配置\n3. 更新弹窗改用配置内置更新日志展示",
   "games": {
     "ba2": {
       "package": "com.netease.ms",
@@ -498,6 +498,7 @@
       }
     },
     "h18": {
+      "name": "猫和老鼠",
       "packages": [
         "com.netease.tomX",
         "com.netease.tom"
@@ -516,6 +517,24 @@
         "oppo": {
           "packageName": "com.netease.tom.nearme.gamecenter",
           "sdkVersion": "6070105"
+        },
+        "myapp": {
+          "wxAppId": "wxe14f4bfe83f15c70",
+          "offerId": "1106777383",
+          "sdkVersion": "2.2.2"
+        },
+        "uc_platform": {
+          "ucGameId": 925730,
+          "versionCode": 307,
+          "versionName": "7.55.0",
+          "sdkVersion": "9.8.12.0"
+        },
+        "4399com": {
+          "gameKey": "116891",
+          "bid": "com.netease.tom.m4399",
+          "sdkVersion": "3.18.0",
+          "gameVersion": "7.55.0",
+          "gameVersionCode": 307
         }
       }
     },

@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import me.naptila.neteaseios.channel.ChannelSession
 import me.naptila.neteaseios.channel.ChannelSessionManager
@@ -305,7 +306,10 @@ internal class MpayProxyServer(context: Context) {
 
         // Permanent QR code login entry in ALL modes (matches netease-android behavior)
         if (up.statusCode == 200 && CONFIG_PATH_REGEX.matches(path)) {
-            val patched = patchConfig(up.body)
+            val patched = patchConfig(
+                origBytes = up.body,
+                forceIosPlatform = mode is ProxyTargetMode.OfficialIos,
+            )
             writeResponse(out, up.statusCode, "application/json; charset=utf-8", patched)
             return
         }
@@ -454,41 +458,67 @@ internal class MpayProxyServer(context: Context) {
         return JSONObject().put("user", user).toString()
     }
 
-    private fun patchConfig(origBytes: ByteArray): ByteArray = runCatching {
+    private fun patchConfig(origBytes: ByteArray, forceIosPlatform: Boolean): ByteArray = runCatching {
         val root = JSONObject(String(origBytes, StandardCharsets.UTF_8))
         val cfg = root.optJSONObject("game")?.optJSONObject("config")
         if (cfg != null) {
             cfg.put("expire_time", 0)
             cfg.put("qrcode_login_allow_third_party_channel", true)
-            val modules = cfg.optJSONObject("modules")
-            if (modules != null) {
-                fun patchQrObj(qr: JSONObject) {
-                    qr.put("enabled", true)
-                    qr.put("allow_mobile", 1)
-                    qr.put("allow_third_party_channel", true)
-                    qr.put("allow_scan_mobile_qrcode", true)
-                    qr.put("only_allow_ios_scan", false)
-                    if (!qr.has("reason")) {
-                        qr.put("reason", "")
-                    }
-                }
-                val flatQr = modules.optJSONObject("login.qrcode")
-                val nestedQr = modules.optJSONObject("login")?.optJSONObject("qrcode")
-                if (flatQr != null) patchQrObj(flatQr)
-                if (nestedQr != null) patchQrObj(nestedQr)
-                if (flatQr == null && nestedQr == null) {
-                    val created = JSONObject()
-                    patchQrObj(created)
-                    modules.put("login.qrcode", created)
+            val modules = cfg.optJSONObject("modules") ?: JSONObject().also { cfg.put("modules", it) }
+            fun patchQrObj(qr: JSONObject) {
+                qr.put("enabled", true)
+                qr.put("allow_mobile", 1)
+                qr.put("allow_third_party_channel", true)
+                qr.put("allow_scan_mobile_qrcode", true)
+                qr.put("only_allow_ios_scan", false)
+                if (!qr.has("reason")) {
+                    qr.put("reason", "")
                 }
             }
+            val flatQr = modules.optJSONObject("login.qrcode")
+            val nestedQr = modules.optJSONObject("login")?.optJSONObject("qrcode")
+            if (flatQr != null) patchQrObj(flatQr)
+            if (nestedQr != null) patchQrObj(nestedQr)
+            if (flatQr == null && nestedQr == null) {
+                val created = JSONObject()
+                patchQrObj(created)
+                modules.put("login.qrcode", created)
+            }
+            // Legacy MPay (e.g. 5.6.0) discards pc_ext_info.src_client_type when login_channel == "netease",
+            // and falls back to MuMu force_use_platform when ad_platform_list matches ro.build.id.
+            if (forceIosPlatform) {
+                val adPlatformList = cfg.optJSONObject("ad_platform_list")
+                    ?: JSONObject().also { cfg.put("ad_platform_list", it) }
+                val buildId = Build.ID.orEmpty().trim()
+                if (buildId.isNotEmpty()) {
+                    adPlatformList.put(buildId, "MuMu")
+                }
+                val propBuildId = readSystemProperty("ro.build.id")
+                if (propBuildId.isNotEmpty()) {
+                    adPlatformList.put(propBuildId, "MuMu")
+                }
+                adPlatformList.put("unknown", "MuMu")
+
+                val loginModule = modules.optJSONObject("login")
+                    ?: JSONObject().also { modules.put("login", it) }
+                loginModule.put("force_use_platform", 2)
+            }
         }
-        ProxyLog.add("<< 常驻扫码已启用 (/config)")
+        ProxyLog.add(
+            if (forceIosPlatform) "<< 常驻扫码已启用 (/config, 含旧版 iOS 平台兼容)"
+            else "<< 常驻扫码已启用 (/config)",
+        )
         root.toString().toByteArray(StandardCharsets.UTF_8)
     }.getOrElse { err ->
         ProxyLog.add("patchConfig 失败，原样透传: ${err.message}")
         origBytes
     }
+
+    private fun readSystemProperty(key: String): String = runCatching {
+        val cls = Class.forName("android.os.SystemProperties")
+        val get = cls.getMethod("get", String::class.java, String::class.java)
+        (get.invoke(null, key, "") as? String).orEmpty().trim()
+    }.getOrDefault("")
 
     private fun patchLoginMethods(origBytes: ByteArray, channelBridgeActive: Boolean): ByteArray = runCatching {
         val root = JSONObject(String(origBytes, StandardCharsets.UTF_8))

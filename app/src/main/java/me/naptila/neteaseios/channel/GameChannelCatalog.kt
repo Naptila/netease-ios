@@ -337,6 +337,7 @@ internal object GameChannelCatalog {
 
     /**
      * Checks whether a newer app release is available on GitHub (with synced catalog version as fallback).
+     * Always reads changelog from channel_catalog.json instead of GitHub Release body.
      */
     fun checkAppUpdate(context: Context, syncedCatalogMeta: CatalogMeta? = null): AppUpdateOffer? {
         val currentAppVersion = runCatching {
@@ -347,6 +348,11 @@ internal object GameChannelCatalog {
                 .trim()
         }.getOrDefault("")
         if (!isValidVersion(currentAppVersion)) return null
+
+        val meta = syncedCatalogMeta ?: loadCatalog(context.applicationContext).meta
+        val catalogChangelog = meta.changelog.trim().takeIf {
+            isValidVersion(meta.version) && compareVersion(meta.version, currentAppVersion) > 0
+        }.orEmpty()
 
         val releaseOffer = runCatching {
             val raw = downloadRemoteJson(GITHUB_LATEST_RELEASE_ENDPOINT)
@@ -361,24 +367,20 @@ internal object GameChannelCatalog {
             val htmlUrl = root.optString("html_url", "").trim().takeIf {
                 it.startsWith("https://github.com/")
             } ?: DEFAULT_GITHUB_RELEASES_URL
-            val notes = root.optString("body", "").trim().let {
-                if (it.length > 600) it.take(600).trimEnd() + "…" else it
-            }
             AppUpdateOffer(
                 currentVersion = currentAppVersion,
                 latestVersion = tag,
-                changelog = notes,
+                changelog = catalogChangelog,
                 releaseUrl = htmlUrl,
             )
         }.getOrNull()
         if (releaseOffer != null) return releaseOffer
 
-        val meta = syncedCatalogMeta ?: loadCatalog(context.applicationContext).meta
         if (isValidVersion(meta.version) && compareVersion(meta.version, currentAppVersion) > 0) {
             return AppUpdateOffer(
                 currentVersion = currentAppVersion,
                 latestVersion = meta.version,
-                changelog = meta.changelog,
+                changelog = catalogChangelog,
                 releaseUrl = DEFAULT_GITHUB_RELEASES_URL,
             )
         }
@@ -402,7 +404,7 @@ internal object GameChannelCatalog {
             }
             setRequestProperty("Accept-Encoding", "gzip")
             setRequestProperty("Cache-Control", "no-cache")
-            setRequestProperty("User-Agent", "netease-ios/2.0.2")
+            setRequestProperty("User-Agent", "netease-ios/2.0.3")
         }
         return try {
             val code = conn.responseCode
