@@ -125,6 +125,7 @@ internal data class BridgeUiState(
     val rememberAccount: Boolean = false,
     val safAuthorized: Boolean = false,
     val proxyMode: ProxyTargetMode = ProxyTargetMode.OfficialAndroid,
+    val proxyQrPersist: Boolean = false,
     val proxyRuntime: ProxyRuntimeState = ProxyRuntimeState(),
     val proxyInspection: GameProxyInspection? = null,
     val deepLinkOverride: String = "",
@@ -157,6 +158,7 @@ internal fun BridgeScreen(
     onAuthorizeSafDirectory: () -> Unit,
     onPrepareIosLogin: () -> Unit,
     onSelectProxyMode: (ProxyTargetMode) -> Unit,
+    onToggleProxyQrPersist: (Boolean) -> Unit,
     onLoginChannel: (ChannelType) -> Unit,
     onClearChannel: (ChannelType) -> Unit,
     onEditChannelConfig: (ChannelType) -> Unit,
@@ -232,6 +234,7 @@ internal fun BridgeScreen(
                         proxyLogs = proxyLogs,
                         dark = dark,
                         onSelectProxyMode = onSelectProxyMode,
+                        onToggleProxyQrPersist = onToggleProxyQrPersist,
                         onLoginChannel = { ch ->
                             if (state.currentGame == null) showAppPicker = true else onLoginChannel(ch)
                         },
@@ -1374,6 +1377,7 @@ private fun BridgeScreenPreview() {
             onAuthorizeSafDirectory = {},
             onPrepareIosLogin = {},
             onSelectProxyMode = {},
+            onToggleProxyQrPersist = {},
             onLoginChannel = {},
             onClearChannel = {},
             onEditChannelConfig = {},

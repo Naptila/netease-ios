@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -142,6 +143,7 @@ internal fun ProxyEngineCard(
     proxyLogs: List<String>,
     dark: Boolean,
     onSelectProxyMode: (ProxyTargetMode) -> Unit,
+    onToggleProxyQrPersist: (Boolean) -> Unit,
     onLoginChannel: (ChannelType) -> Unit,
     onClearChannel: (ChannelType) -> Unit,
     onEditChannelConfig: (ChannelType) -> Unit,
@@ -272,6 +274,41 @@ internal fun ProxyEngineCard(
                         modifier = Modifier.weight(1f),
                         onClick = { onSelectProxyMode(ProxyTargetMode.OfficialIos) },
                     )
+                }
+
+                if (selectedChannel == null) {
+                    Surface(
+                        shape = RoundedCornerShape(13.dp),
+                        color = scheme.surfaceVariant.copy(alpha = if (dark) 0.35f else 0.48f),
+                        border = BorderStroke(1.dp, scheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleProxyQrPersist(!state.proxyQrPersist) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "记住账号",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = scheme.onSurface,
+                                )
+                                Text(
+                                    text = "扫码登录时保留官服账号",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = state.proxyQrPersist,
+                                onCheckedChange = onToggleProxyQrPersist,
+                            )
+                        }
+                    }
                 }
 
                 // Active mode status hint

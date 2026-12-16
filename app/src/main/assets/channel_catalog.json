@@ -1,8 +1,8 @@
 {
-  "version": "2.0.1",
+  "version": "2.0.2",
   "config_version": 1,
   "updated_at": "2026-12-16",
-  "changelog": "初始渠道配置（49 款游戏）",
+  "changelog": "新增官服扫码「记住账号」开关，支持扫码按所选平台登录并自由控制是否留号",
   "games": {
     "ba2": {
       "package": "com.netease.ms",

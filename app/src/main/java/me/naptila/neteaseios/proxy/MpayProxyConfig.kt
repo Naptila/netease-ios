@@ -40,6 +40,7 @@ internal data class ActiveProxyTarget(
     val gameKey: String,
     val detectedGameId: String?,
     val mode: ProxyTargetMode,
+    val persistQrLogin: Boolean = false,
 )
 
 internal data class ProxyRuntimeState(

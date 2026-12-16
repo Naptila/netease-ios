@@ -321,9 +321,17 @@ internal class MpayProxyServer(context: Context) {
             (up.statusCode == 200 || up.statusCode == 201) &&
             up.body.isNotEmpty()
         ) {
+            val isQrExchange = path.endsWith("/api/users/login/qrcode/exchange_token")
+            val persistAccount = !isQrExchange || current?.persistQrLogin == true
             val targetClientType = if (mode is ProxyTargetMode.OfficialIos) 2 else 1
             val tag = if (mode is ProxyTargetMode.OfficialIos) "iOS" else "安卓"
-            val maybePatched = patchOfficialPlatformIfPresent(up.body, path, srcClientType = targetClientType, tag = tag)
+            val maybePatched = patchOfficialPlatformIfPresent(
+                origBytes = up.body,
+                path = path,
+                srcClientType = targetClientType,
+                tag = tag,
+                persistAccount = persistAccount,
+            )
             writeResponse(out, up.statusCode, sanitizeContentType(up.contentType), maybePatched, up.location)
             return
         }
@@ -336,6 +344,7 @@ internal class MpayProxyServer(context: Context) {
         path: String,
         srcClientType: Int,
         tag: String,
+        persistAccount: Boolean,
     ): ByteArray = runCatching {
         val text = String(origBytes, StandardCharsets.UTF_8).trim()
         if (!text.startsWith("{")) {
@@ -378,13 +387,18 @@ internal class MpayProxyServer(context: Context) {
             user.put("pc_ext_info", it)
         }
         pcExt.put("src_client_type", srcClientType)
-        pcExt.put("is_from_ticket_login", true)
+        if (persistAccount) {
+            pcExt.put("is_from_ticket_login", true)
+        } else {
+            pcExt.remove("is_from_ticket_login")
+        }
         pcExt.put("is_remember", false)
         if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
             val userKeys = user.keys().asSequence().toList().joinToString(",")
             ProxyLog.add("[DBG] $path 注入前: ch=$loginCh, type=$loginType, pc_ext=$existingPcExtSummary, userKeys=[$userKeys]")
         }
-        ProxyLog.add("<< [$tag] 已注入 $path -> src_client_type=$srcClientType (非粘滞)")
+        val persistTag = if (persistAccount) "留号" else "不留号"
+        ProxyLog.add("<< [$tag] 已注入 $path -> src_client_type=$srcClientType ($persistTag)")
         root.toString().toByteArray(StandardCharsets.UTF_8)
     }.getOrElse { err ->
         if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {

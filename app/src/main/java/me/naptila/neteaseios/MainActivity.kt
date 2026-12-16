@@ -177,9 +177,12 @@ class MainActivity : ComponentActivity() {
             else -> BridgeEngineTab.LOCAL_PROXY
         }
 
+        val savedQrPersist = MpayBridgeSession.prefs(this).getBoolean("proxy_qr_persist", false)
+
         uiState = uiState.copy(
             engineTab = savedTab,
             currentGame = savedGame,
+            proxyQrPersist = savedQrPersist,
         )
         savedInstanceState?.getString("directory_package")?.let { pkg ->
             if (BridgeProtocol.isValidPackageName(pkg)) {
@@ -216,6 +219,7 @@ class MainActivity : ComponentActivity() {
                     onAuthorizeSafDirectory = ::authorizeCurrentGameDirectory,
                     onPrepareIosLogin = ::beginPrepare,
                     onSelectProxyMode = ::selectProxyMode,
+                    onToggleProxyQrPersist = ::toggleProxyQrPersist,
                     onLoginChannel = ::startChannelLogin,
                     onClearChannel = ::clearChannelCredential,
                     onEditChannelConfig = ::openChannelConfigEditor,
@@ -588,6 +592,12 @@ class MainActivity : ComponentActivity() {
         uiState = uiState.copy(deepLinkOverride = "")
     }
 
+    private fun toggleProxyQrPersist(enabled: Boolean) {
+        MpayBridgeSession.prefs(this).edit().putBoolean("proxy_qr_persist", enabled).apply()
+        uiState = uiState.copy(proxyQrPersist = enabled)
+        syncRunningProxyTargetIfNeeded()
+    }
+
     private fun buildActiveProxyTarget(): ActiveProxyTarget? {
         val pkg = uiState.currentGame?.spec?.packageName ?: return null
         val detectedGid = uiState.effectiveGameId
@@ -597,6 +607,7 @@ class MainActivity : ComponentActivity() {
             gameKey = gameKey,
             detectedGameId = detectedGid,
             mode = uiState.proxyMode,
+            persistQrLogin = uiState.proxyQrPersist,
         )
     }
 

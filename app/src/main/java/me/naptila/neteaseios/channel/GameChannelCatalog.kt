@@ -402,7 +402,7 @@ internal object GameChannelCatalog {
             }
             setRequestProperty("Accept-Encoding", "gzip")
             setRequestProperty("Cache-Control", "no-cache")
-            setRequestProperty("User-Agent", "netease-ios/2.0.1")
+            setRequestProperty("User-Agent", "netease-ios/2.0.2")
         }
         return try {
             val code = conn.responseCode
