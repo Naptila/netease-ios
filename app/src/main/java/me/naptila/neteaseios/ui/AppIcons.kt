@@ -191,6 +191,66 @@ object AppIcons {
         }
     }
 
+    val CheckCircle: ImageVector by lazy {
+        strokeIcon("CheckCircle") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 3f)
+                arcTo(9f, 9f, 0f, false, true, 12f, 21f)
+                arcTo(9f, 9f, 0f, false, true, 12f, 3f)
+                close()
+                moveTo(8.5f, 12.2f)
+                lineTo(10.8f, 14.5f)
+                lineTo(15.8f, 9.5f)
+            }
+        }
+    }
+
+    val Link: ImageVector by lazy {
+        strokeIcon("Link") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(10f, 13f)
+                arcTo(4.5f, 4.5f, 0f, false, false, 16.5f, 13.5f)
+                lineTo(19f, 11f)
+                arcTo(4.5f, 4.5f, 0f, false, false, 12.6f, 4.6f)
+                lineTo(11f, 6.2f)
+                moveTo(14f, 11f)
+                arcTo(4.5f, 4.5f, 0f, false, false, 7.5f, 10.5f)
+                lineTo(5f, 13f)
+                arcTo(4.5f, 4.5f, 0f, false, false, 11.4f, 19.4f)
+                lineTo(13f, 17.8f)
+            }
+        }
+    }
+
+    val Bolt: ImageVector by lazy {
+        strokeIcon("Bolt") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(13f, 3f)
+                lineTo(5.5f, 13.5f)
+                lineTo(11.5f, 13.5f)
+                lineTo(10.5f, 21f)
+                lineTo(18.5f, 10.5f)
+                lineTo(12.5f, 10.5f)
+                close()
+            }
+        }
+    }
+
     val Info: ImageVector by lazy {
         strokeIcon("Info") {
             path(

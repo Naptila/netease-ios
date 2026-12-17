@@ -9,19 +9,26 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import me.naptila.neteaseios.MainActivity
+import me.naptila.neteaseios.bridge.MpayBridgeSession
+import me.naptila.neteaseios.channel.ChannelStore
+import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.GameChannelCatalog
 import java.io.IOException
 
 internal class MpayProxyService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
+    private var floatingOverlay: ProxyFloatingOverlay? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -40,14 +47,23 @@ internal class MpayProxyService : Service() {
             val modeLabel = target?.mode?.displayName ?: "待命"
             val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
             nm?.notify(NOTIF_ID, buildNotification("127.0.0.1:$port · $modeLabel（等待目标游戏连接）"))
+            syncOverlay(target)
         } catch (e: IOException) {
             ProxyLog.add("代理服务启动失败: ${e.message}")
+            floatingOverlay?.hide()
             publishState(ProxyRuntimeState(running = false, port = -1, target = server.activeTarget))
         }
         return START_STICKY
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        floatingOverlay?.onScreenMetricsChanged()
+    }
+
     override fun onDestroy() {
+        floatingOverlay?.hide()
+        floatingOverlay = null
         releaseWakeLock()
         sharedServer?.let { server ->
             if (server.isRunning()) {
@@ -59,6 +75,66 @@ internal class MpayProxyService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun ensureOverlay(): ProxyFloatingOverlay {
+        val existing = floatingOverlay
+        if (existing != null) return existing
+        return ProxyFloatingOverlay(
+            context = this,
+            onSwitchMode = ::switchModeFromOverlay,
+            onOpenMainApp = {
+                runCatching {
+                    startActivity(
+                        Intent(this, MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        },
+                    )
+                }
+            },
+            onStopProxy = { stopProxy(this) },
+        ).also { floatingOverlay = it }
+    }
+
+    private fun resolveLoggedInChannels(target: ActiveProxyTarget?): List<ChannelType> {
+        if (target == null) return emptyList()
+        val supported = GameChannelCatalog.supportedChannelsFor(this, target.packageName, target.detectedGameId)
+        return ChannelType.entries.filter { ch ->
+            ch in supported && ChannelStore.summarizeAccount(this, target.gameKey, ch).loggedIn
+        }
+    }
+
+    private fun syncOverlay(target: ActiveProxyTarget?) {
+        val running = sharedServer?.isRunning() == true
+        if (running && isOverlayEnabled(this) && hasOverlayPermission(this)) {
+            ensureOverlay().showOrUpdate(
+                mode = target?.mode ?: ProxyTargetMode.OfficialAndroid,
+                channels = resolveLoggedInChannels(target),
+            )
+        } else {
+            floatingOverlay?.hide()
+        }
+    }
+
+    private fun switchModeFromOverlay(mode: ProxyTargetMode) {
+        val server = sharedServer ?: return
+        if (!server.isRunning()) return
+        val current = server.activeTarget ?: return
+        if (current.mode == mode) return
+        val updated = current.copy(mode = mode)
+        server.updateTarget(updated)
+        MpayBridgeSession.prefs(this).edit().putString("proxy_mode_${updated.packageName}", mode.id).apply()
+        val port = server.getPort()
+        publishState(ProxyRuntimeState(running = true, port = port, target = updated))
+        val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
+        nm?.notify(NOTIF_ID, buildNotification("127.0.0.1:$port · ${mode.displayName}（等待目标游戏连接）"))
+        syncOverlay(updated)
+        val toastMsg = if (mode is ProxyTargetMode.Channel) {
+            "已切换为 ${mode.displayName}，游戏内点扫码登录生效"
+        } else {
+            "已切换为 ${mode.displayName}"
+        }
+        Toast.makeText(this, toastMsg, Toast.LENGTH_SHORT).show()
+    }
 
     private fun startAsForeground(notification: Notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -123,12 +199,46 @@ internal class MpayProxyService : Service() {
         private const val CHANNEL_ID = "netease_mpay_proxy"
         private const val NOTIF_ID = 18439
         private const val WAKE_LOCK_TIMEOUT_MS = 15L * 60L * 1000L
+        private const val PREF_FLOATING_OVERLAY = "proxy_floating_overlay"
 
         @Volatile
         private var sharedServer: MpayProxyServer? = null
 
         private val _runtimeState = MutableStateFlow(ProxyRuntimeState())
         val runtimeState: StateFlow<ProxyRuntimeState> = _runtimeState.asStateFlow()
+
+        fun hasOverlayPermission(context: Context): Boolean =
+            Settings.canDrawOverlays(context.applicationContext)
+
+        fun isOverlayEnabled(context: Context): Boolean =
+            MpayBridgeSession.prefs(context).getBoolean(PREF_FLOATING_OVERLAY, false)
+
+        fun setOverlayEnabled(context: Context, enabled: Boolean) {
+            MpayBridgeSession.prefs(context).edit().putBoolean(PREF_FLOATING_OVERLAY, enabled).apply()
+        }
+
+        fun openOverlayPermissionSettings(context: Context) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}"),
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(intent)
+            } catch (_: Exception) {
+                DeepLinkLauncher.openAppDetailsSettings(context, context.packageName)
+            }
+        }
+
+        fun syncOverlayIfRunning(context: Context) {
+            val server = sharedServer ?: return
+            if (!server.isRunning()) return
+            val appCtx = context.applicationContext
+            runCatching {
+                appCtx.startForegroundService(Intent(appCtx, MpayProxyService::class.java))
+            }
+        }
 
         @Synchronized
         private fun getOrCreateServer(context: Context): MpayProxyServer {

@@ -62,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -126,6 +127,8 @@ internal data class BridgeUiState(
     val safAuthorized: Boolean = false,
     val proxyMode: ProxyTargetMode = ProxyTargetMode.OfficialAndroid,
     val proxyQrPersist: Boolean = false,
+    val proxyOverlayEnabled: Boolean = false,
+    val hasOverlayPermission: Boolean = false,
     val proxyRuntime: ProxyRuntimeState = ProxyRuntimeState(),
     val proxyInspection: GameProxyInspection? = null,
     val deepLinkOverride: String = "",
@@ -159,6 +162,7 @@ internal fun BridgeScreen(
     onPrepareIosLogin: () -> Unit,
     onSelectProxyMode: (ProxyTargetMode) -> Unit,
     onToggleProxyQrPersist: (Boolean) -> Unit,
+    onToggleProxyOverlay: (Boolean) -> Unit,
     onLoginChannel: (ChannelType) -> Unit,
     onClearChannel: (ChannelType) -> Unit,
     onEditChannelConfig: (ChannelType) -> Unit,
@@ -235,6 +239,7 @@ internal fun BridgeScreen(
                         dark = dark,
                         onSelectProxyMode = onSelectProxyMode,
                         onToggleProxyQrPersist = onToggleProxyQrPersist,
+                        onToggleProxyOverlay = onToggleProxyOverlay,
                         onLoginChannel = { ch ->
                             if (state.currentGame == null) showAppPicker = true else onLoginChannel(ch)
                         },
@@ -261,6 +266,7 @@ internal fun BridgeScreen(
                         onSelectTransportMode = onSelectTransportMode,
                         onToggleNonEmptyToken = onToggleNonEmptyToken,
                         onToggleRememberAccount = onToggleRememberAccount,
+                        onToggleOverlay = onToggleProxyOverlay,
                         onAuthorizeSafDirectory = {
                             if (state.currentGame == null) showAppPicker = true else onAuthorizeSafDirectory()
                         },
@@ -587,30 +593,32 @@ private fun HeroHeaderCard(
                 ) {
                     StatusPill(
                         text = if (selected.installed) "已安装" else "已卸载",
+                        icon = if (selected.installed) AppIcons.CheckCircle else AppIcons.Alert,
                         tone = if (selected.installed) StatusTone.Success else StatusTone.Error,
                         dark = dark,
                         modifier = Modifier.weight(1f)
                     )
 
-                    val (modeLabel, modeTone) = if (state.engineTab == BridgeEngineTab.LOCAL_PROXY) {
+                    val (modeLabel, modeIcon, modeTone) = if (state.engineTab == BridgeEngineTab.LOCAL_PROXY) {
                         when {
-                            state.proxyRuntime.running -> "代理运行中 :${state.proxyRuntime.port}" to StatusTone.Success
-                            state.effectiveDeepLinkUri.isNotBlank() -> "深链已就绪" to StatusTone.Success
-                            else -> "待配深链" to StatusTone.Warning
+                            state.proxyRuntime.running -> Triple("运行中", AppIcons.Bolt, StatusTone.Success)
+                            state.effectiveDeepLinkUri.isNotBlank() -> Triple("已就绪", AppIcons.Link, StatusTone.Success)
+                            else -> Triple("待配置", AppIcons.Alert, StatusTone.Warning)
                         }
                     } else {
                         when {
-                            state.submittedCurrent -> "已准备就绪" to StatusTone.Success
-                            state.unconfirmedCurrent -> "已发送 · 待核对" to StatusTone.Warning
+                            state.submittedCurrent -> Triple("已准备", AppIcons.CheckCircle, StatusTone.Success)
+                            state.unconfirmedCurrent -> Triple("待核对", AppIcons.Alert, StatusTone.Warning)
                             state.transportMode == SeedTransportMode.SAF_MEDIA -> {
-                                if (state.safAuthorized) "目录已授权" to StatusTone.Success
-                                else "目录待授权" to StatusTone.Warning
+                                if (state.safAuthorized) Triple("已授权", AppIcons.CheckCircle, StatusTone.Success)
+                                else Triple("待授权", AppIcons.Alert, StatusTone.Warning)
                             }
-                            else -> "标准缓存" to StatusTone.Neutral
+                            else -> Triple("标准缓存", AppIcons.Folder, StatusTone.Neutral)
                         }
                     }
                     StatusPill(
                         text = modeLabel,
+                        icon = modeIcon,
                         tone = modeTone,
                         dark = dark,
                         modifier = Modifier.weight(1f)
@@ -632,7 +640,8 @@ private fun HeroHeaderCard(
                         Text(
                             text = "打开游戏",
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
                 }
@@ -857,6 +866,7 @@ private fun InstalledAppPickerDialog(
 @Composable
 private fun StatusPill(
     text: String,
+    icon: ImageVector,
     tone: StatusTone,
     dark: Boolean,
     modifier: Modifier = Modifier
@@ -877,13 +887,13 @@ private fun StatusPill(
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(fg)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(14.dp)
             )
             Text(
                 text = text,
@@ -977,6 +987,7 @@ private fun PrepareIosCard(
     onSelectTransportMode: (SeedTransportMode) -> Unit,
     onToggleNonEmptyToken: (Boolean) -> Unit,
     onToggleRememberAccount: (Boolean) -> Unit,
+    onToggleOverlay: (Boolean) -> Unit,
     onAuthorizeSafDirectory: () -> Unit,
     onPrepareIosLogin: () -> Unit
 ) {
@@ -1095,6 +1106,19 @@ private fun PrepareIosCard(
                     checked = state.rememberAccount,
                     enabled = !state.busy,
                     onCheckedChange = onToggleRememberAccount
+                )
+
+                val overlayActive = state.proxyOverlayEnabled && state.hasOverlayPermission
+                CompatibilityToggleItem(
+                    title = "悬浮窗防冻结",
+                    description = when {
+                        overlayActive -> "准备期间显示悬浮胶囊，完成后自动消失"
+                        state.proxyOverlayEnabled && !state.hasOverlayPermission -> "尚未授予悬浮窗权限，开启将前往授权"
+                        else -> "减少拉起游戏网页时本地服务被系统后台冻结"
+                    },
+                    checked = overlayActive,
+                    enabled = !state.busy,
+                    onCheckedChange = onToggleOverlay
                 )
             }
 
@@ -1378,6 +1402,7 @@ private fun BridgeScreenPreview() {
             onPrepareIosLogin = {},
             onSelectProxyMode = {},
             onToggleProxyQrPersist = {},
+            onToggleProxyOverlay = {},
             onLoginChannel = {},
             onClearChannel = {},
             onEditChannelConfig = {},

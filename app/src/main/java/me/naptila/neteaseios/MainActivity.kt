@@ -3,6 +3,7 @@ package me.naptila.neteaseios
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -50,6 +51,7 @@ import me.naptila.neteaseios.channel.provider.VivoChannelProvider
 import me.naptila.neteaseios.channel.ui.ChannelWebLoginActivity
 import me.naptila.neteaseios.proxy.ActiveProxyTarget
 import me.naptila.neteaseios.proxy.AppManifestInspector
+import me.naptila.neteaseios.proxy.ClassicPrepareOverlay
 import me.naptila.neteaseios.proxy.DeepLinkLauncher
 import me.naptila.neteaseios.proxy.MpayProxyService
 import me.naptila.neteaseios.proxy.ProxyDebugFlags
@@ -69,9 +71,11 @@ class MainActivity : ComponentActivity() {
 
     private var uiState by mutableStateOf(BridgeUiState())
     private var session: MpayBridgeSession? = null
+    private var classicOverlay: ClassicPrepareOverlay? = null
     private var directorySpec: GameSpec? = null
     private var resumePrepareAfterGrant: Boolean = false
     private var pendingLaunchAfterNotifPermission: Boolean = false
+    private var pendingEnableOverlayAfterPermission: Boolean = false
 
     private data class ActiveQrDialog(
         val channel: ChannelType,
@@ -178,11 +182,15 @@ class MainActivity : ComponentActivity() {
         }
 
         val savedQrPersist = MpayBridgeSession.prefs(this).getBoolean("proxy_qr_persist", false)
+        val savedOverlayEnabled = MpayProxyService.isOverlayEnabled(this)
+        val hasOverlayPerm = MpayProxyService.hasOverlayPermission(this)
 
         uiState = uiState.copy(
             engineTab = savedTab,
             currentGame = savedGame,
             proxyQrPersist = savedQrPersist,
+            proxyOverlayEnabled = savedOverlayEnabled,
+            hasOverlayPermission = hasOverlayPerm,
         )
         savedInstanceState?.getString("directory_package")?.let { pkg ->
             if (BridgeProtocol.isValidPackageName(pkg)) {
@@ -198,7 +206,16 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             MpayProxyService.runtimeState.collect { rt ->
-                uiState = uiState.copy(proxyRuntime = rt)
+                val syncedMode = if (
+                    rt.running &&
+                    rt.target != null &&
+                    rt.target.packageName == uiState.currentGame?.spec?.packageName
+                ) {
+                    rt.target.mode
+                } else {
+                    uiState.proxyMode
+                }
+                uiState = uiState.copy(proxyRuntime = rt, proxyMode = syncedMode)
             }
         }
 
@@ -220,6 +237,7 @@ class MainActivity : ComponentActivity() {
                     onPrepareIosLogin = ::beginPrepare,
                     onSelectProxyMode = ::selectProxyMode,
                     onToggleProxyQrPersist = ::toggleProxyQrPersist,
+                    onToggleProxyOverlay = ::toggleProxyOverlay,
                     onLoginChannel = ::startChannelLogin,
                     onClearChannel = ::clearChannelCredential,
                     onEditChannelConfig = ::openChannelConfigEditor,
@@ -338,11 +356,30 @@ class MainActivity : ComponentActivity() {
         if (session == null && !uiState.busy) {
             MpayBridgeSession.cleanup(this)
         }
+        val hasOverlayPerm = MpayProxyService.hasOverlayPermission(this)
+        var overlayEnabled = MpayProxyService.isOverlayEnabled(this)
+        var overlayGrantedNow = false
+        if (pendingEnableOverlayAfterPermission) {
+            pendingEnableOverlayAfterPermission = false
+            if (hasOverlayPerm) {
+                overlayEnabled = true
+                MpayProxyService.setOverlayEnabled(this, true)
+                MpayProxyService.syncOverlayIfRunning(this)
+                overlayGrantedNow = true
+            }
+        } else if (overlayEnabled && hasOverlayPerm) {
+            MpayProxyService.syncOverlayIfRunning(this)
+        }
         val current = uiState.currentGame
         uiState = uiState.copy(
             currentGame = current?.let { GameTarget.inspect(this, it.spec, loadIcon = true) },
+            proxyOverlayEnabled = overlayEnabled,
+            hasOverlayPermission = hasOverlayPerm,
         )
-        refreshFromPrefs(updateStatusMessage = !uiState.busy)
+        refreshFromPrefs(updateStatusMessage = !uiState.busy && !overlayGrantedNow)
+        if (overlayGrantedNow) {
+            showMessage("已开启悬浮窗防冻结，启动代理后将显示悬浮球。", StatusTone.Success)
+        }
         if (current != null && uiState.proxyInspection?.packageName != current.spec.packageName) {
             inspectProxyTargetAsync(current.spec.packageName)
         } else {
@@ -350,7 +387,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        classicOverlay?.onScreenMetricsChanged()
+    }
+
     override fun onDestroy() {
+        classicOverlay?.hide()
+        classicOverlay = null
         session?.close()
         session = null
         super.onDestroy()
@@ -596,6 +640,29 @@ class MainActivity : ComponentActivity() {
         MpayBridgeSession.prefs(this).edit().putBoolean("proxy_qr_persist", enabled).apply()
         uiState = uiState.copy(proxyQrPersist = enabled)
         syncRunningProxyTargetIfNeeded()
+    }
+
+    private fun toggleProxyOverlay(enabled: Boolean) {
+        if (enabled) {
+            if (!MpayProxyService.hasOverlayPermission(this)) {
+                pendingEnableOverlayAfterPermission = true
+                uiState = uiState.copy(hasOverlayPermission = false)
+                showMessage("请授予「显示在其他应用上层」悬浮窗权限，返回后将自动开启。", StatusTone.Warning)
+                MpayProxyService.openOverlayPermissionSettings(this)
+                return
+            }
+            MpayProxyService.setOverlayEnabled(this, true)
+            uiState = uiState.copy(proxyOverlayEnabled = true, hasOverlayPermission = true)
+            MpayProxyService.syncOverlayIfRunning(this)
+            showMessage("已开启悬浮窗防冻结，代理运行期间将显示悬浮球。", StatusTone.Success)
+        } else {
+            pendingEnableOverlayAfterPermission = false
+            MpayProxyService.setOverlayEnabled(this, false)
+            uiState = uiState.copy(proxyOverlayEnabled = false)
+            classicOverlay?.hide()
+            MpayProxyService.syncOverlayIfRunning(this)
+            showMessage("已关闭悬浮窗防冻结。", StatusTone.Neutral)
+        }
     }
 
     private fun buildActiveProxyTarget(): ActiveProxyTarget? {
@@ -860,6 +927,12 @@ class MainActivity : ComponentActivity() {
                     session?.close()
                     session = next
                     refreshFromPrefs(updateStatusMessage = false)
+                    if (MpayProxyService.isOverlayEnabled(this) && MpayProxyService.hasOverlayPermission(this)) {
+                        val overlay = classicOverlay ?: ClassicPrepareOverlay(this) {
+                            complete("已取消本次 iOS 登录准备。", StatusTone.Neutral)
+                        }.also { classicOverlay = it }
+                        overlay.show("准备 iOS 中…")
+                    }
                     next.start()
                 }
             } catch (_: PackageManager.NameNotFoundException) {
@@ -888,6 +961,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun complete(text: String, tone: StatusTone) {
+        classicOverlay?.hide()
         session?.close()
         session = null
         uiState = uiState.copy(busy = false)

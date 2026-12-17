@@ -144,6 +144,7 @@ internal fun ProxyEngineCard(
     dark: Boolean,
     onSelectProxyMode: (ProxyTargetMode) -> Unit,
     onToggleProxyQrPersist: (Boolean) -> Unit,
+    onToggleProxyOverlay: (Boolean) -> Unit,
     onLoginChannel: (ChannelType) -> Unit,
     onClearChannel: (ChannelType) -> Unit,
     onEditChannelConfig: (ChannelType) -> Unit,
@@ -210,18 +211,12 @@ internal fun ProxyEngineCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "本地代理与渠道服登录",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = scheme.onSurface,
-                        )
-                        Text(
-                            text = "支持官服与第三方安卓渠道服登录",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        text = "代理与登录",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = if (state.proxyRuntime.running) successBg else scheme.surfaceVariant,
@@ -229,13 +224,13 @@ internal fun ProxyEngineCard(
                         Row(
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (state.proxyRuntime.running) successFg else scheme.onSurfaceVariant),
+                            Icon(
+                                imageVector = if (state.proxyRuntime.running) AppIcons.Bolt else AppIcons.StopCircle,
+                                contentDescription = null,
+                                tint = if (state.proxyRuntime.running) successFg else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(13.dp),
                             )
                             Text(
                                 text = if (state.proxyRuntime.running) ":${state.proxyRuntime.port}" else "未启动",
@@ -311,41 +306,77 @@ internal fun ProxyEngineCard(
                     }
                 }
 
-                // Active mode status hint
+                // Optional floating overlay toggle to keep proxy visible & prevent OEM background freezing
+                val overlayActive = state.proxyOverlayEnabled && state.hasOverlayPermission
                 Surface(
                     shape = RoundedCornerShape(13.dp),
-                    color = if (channelArmed) successBg else scheme.surfaceVariant.copy(alpha = if (dark) 0.45f else 0.6f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (channelArmed) successFg.copy(alpha = 0.35f) else scheme.outlineVariant,
-                    ),
+                    color = scheme.surfaceVariant.copy(alpha = if (dark) 0.35f else 0.48f),
+                    border = BorderStroke(1.dp, scheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggleProxyOverlay(!overlayActive) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(
-                            imageVector = AppIcons.QrCode,
-                            contentDescription = null,
-                            tint = if (channelArmed) successFg else scheme.primary,
-                            modifier = Modifier.size(17.dp),
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "悬浮窗防冻结",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = scheme.onSurface,
+                            )
+                            Text(
+                                text = when {
+                                    overlayActive -> "代理运行时显示悬浮球，可快捷切平台或停止"
+                                    state.proxyOverlayEnabled && !state.hasOverlayPermission -> "尚未授予悬浮窗权限，开启将前往授权"
+                                    else -> "减少切回游戏时代理被系统后台冻结"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = overlayActive,
+                            onCheckedChange = onToggleProxyOverlay,
                         )
-                        Text(
-                            text = when {
-                                channelArmed ->
-                                    "当前模式：${selectedChannel!!.displayName}（游戏内点「扫码登录」自动登录）"
-                                selectedChannel != null ->
-                                    "已选「${selectedChannel.displayName}」，请先在下方登录账号。"
-                                selectedMode == ProxyTargetMode.OfficialIos ->
-                                    "当前模式：iOS 官服"
-                                else ->
-                                    "当前模式：安卓官服"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (channelArmed) successFg else scheme.onSurfaceVariant,
-                        )
+                    }
+                }
+
+                // Active channel status hint (official modes are already highlighted above)
+                if (selectedChannel != null) {
+                    Surface(
+                        shape = RoundedCornerShape(13.dp),
+                        color = if (channelArmed) successBg else scheme.surfaceVariant.copy(alpha = if (dark) 0.45f else 0.6f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (channelArmed) successFg.copy(alpha = 0.35f) else scheme.outlineVariant,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.QrCode,
+                                contentDescription = null,
+                                tint = if (channelArmed) successFg else scheme.primary,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Text(
+                                text = if (channelArmed) {
+                                    "${selectedChannel.displayName}（游戏内点「扫码登录」自动登录）"
+                                } else {
+                                    "请先在下方登录「${selectedChannel.displayName}」"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (channelArmed) successFg else scheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
 
@@ -460,38 +491,11 @@ internal fun ProxyEngineCard(
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "第三方安卓渠道服",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = scheme.onSurface,
-                        )
-                        Text(
-                            text = "点选渠道卡片登录或切换，启用后扫码自动秒登",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                    val loggedCount = state.channelAccounts.values.count { it.loggedIn }
-                    if (loggedCount > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(9.dp),
-                            color = successBg,
-                        ) {
-                            Text(
-                                text = "已登 $loggedCount",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = successFg,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = "第三方安卓渠道服",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = scheme.onSurface,
+                )
 
                 val visibleChannels = remember(state.configuredChannels) {
                     if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
@@ -876,19 +880,19 @@ private fun ChannelGridTile(
                         }
                     }
                     summary.loggedIn -> {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(successFg),
+                        Icon(
+                            imageVector = AppIcons.CheckCircle,
+                            contentDescription = "已登录",
+                            tint = successFg,
+                            modifier = Modifier.size(14.dp),
                         )
                     }
                     !configured -> {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(scheme.outline.copy(alpha = 0.45f)),
+                        Icon(
+                            imageVector = AppIcons.Info,
+                            contentDescription = "暂不支持",
+                            tint = scheme.outline.copy(alpha = 0.6f),
+                            modifier = Modifier.size(12.dp),
                         )
                     }
                 }
