@@ -40,7 +40,6 @@ jobs:
           TAG_NAME="${GITHUB_REF_NAME}"
           VERSION_NAME="${TAG_NAME#v}"
           echo "APP_VERSION_NAME=${VERSION_NAME}" >> "${GITHUB_ENV}"
-          echo "APP_VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "${GITHUB_ENV}"
 
           if [ -n "${SIGNING_KEYSTORE_BASE64}" ]; then
             KEYSTORE_PATH="${RUNNER_TEMP}/release-keystore.jks"
@@ -70,12 +69,36 @@ jobs:
         if: always()
         run: rm -f "${RUNNER_TEMP}/release-keystore.jks"
 
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          python3 - <<'PY'
+          import os, re, pathlib
+          version = os.environ["APP_VERSION_NAME"].lstrip("vV")
+          changelog_path = pathlib.Path("CHANGELOG.md")
+          notes = ""
+          if changelog_path.is_file():
+              text = changelog_path.read_text(encoding="utf-8")
+              pattern = re.compile(
+                  rf"^##\s+v?{re.escape(version)}(?:\s+\([^)]*\))?\s*\n(.*?)(?=^##\s+|\Z)",
+                  re.M | re.S,
+              )
+              match = pattern.search(text)
+              if match:
+                  notes = match.group(1).strip()
+          if not notes:
+              notes = f"Release v{version}"
+          out = pathlib.Path("dist/release-notes.md")
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_text(notes + "\n", encoding="utf-8")
+          PY
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}
-          generate_release_notes: true
+          body_path: dist/release-notes.md
+          generate_release_notes: false
           files: |
             dist/netease-ios-${{ github.ref_name }}.apk
             dist/netease-ios-${{ github.ref_name }}.apk.sha256

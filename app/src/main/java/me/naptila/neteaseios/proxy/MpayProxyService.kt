@@ -43,15 +43,15 @@ internal class MpayProxyService : Service() {
         try {
             val port = if (server.isRunning()) server.getPort() else server.start(DEFAULT_PORT)
             val target = server.activeTarget
-            publishState(ProxyRuntimeState(running = true, port = port, target = target))
-            val modeLabel = target?.mode?.displayName ?: "待命"
+            publishState(ProxyRuntimeState(running = true, port = port, target = target, accountRevision = accountRevision))
+            val modeLabel = formatModeLabel(target)
             val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
             nm?.notify(NOTIF_ID, buildNotification("127.0.0.1:$port · $modeLabel（等待目标游戏连接）"))
             syncOverlay(target)
         } catch (e: IOException) {
             ProxyLog.add("代理服务启动失败: ${e.message}")
             floatingOverlay?.hide()
-            publishState(ProxyRuntimeState(running = false, port = -1, target = server.activeTarget))
+            publishState(ProxyRuntimeState(running = false, port = -1, target = server.activeTarget, accountRevision = accountRevision))
         }
         return START_STICKY
     }
@@ -70,7 +70,7 @@ internal class MpayProxyService : Service() {
                 server.stop()
             }
         }
-        publishState(ProxyRuntimeState(running = false, port = -1, target = sharedServer?.activeTarget))
+        publishState(ProxyRuntimeState(running = false, port = -1, target = sharedServer?.activeTarget, accountRevision = accountRevision))
         super.onDestroy()
     }
 
@@ -82,6 +82,7 @@ internal class MpayProxyService : Service() {
         return ProxyFloatingOverlay(
             context = this,
             onSwitchMode = ::switchModeFromOverlay,
+            onSwitchAccount = ::switchAccountFromOverlay,
             onOpenMainApp = {
                 runCatching {
                     startActivity(
@@ -103,12 +104,31 @@ internal class MpayProxyService : Service() {
         }
     }
 
+    private fun formatModeLabel(target: ActiveProxyTarget?): String {
+        val mode = target?.mode ?: return "待命"
+        if (mode is ProxyTargetMode.Channel) {
+            val summary = ChannelStore.summarizeAccount(this, target.gameKey, mode.channelType)
+            if (summary.loggedIn && summary.nick.isNotBlank()) {
+                return "${mode.displayName} · ${summary.nick}"
+            }
+        }
+        return mode.displayName
+    }
+
     private fun syncOverlay(target: ActiveProxyTarget?) {
         val running = sharedServer?.isRunning() == true
         if (running && isOverlayEnabled(this) && hasOverlayPermission(this)) {
+            val mode = target?.mode ?: ProxyTargetMode.OfficialAndroid
+            val activeSummary = if (target != null && mode is ProxyTargetMode.Channel) {
+                ChannelStore.summarizeAccount(this, target.gameKey, mode.channelType)
+            } else {
+                null
+            }
             ensureOverlay().showOrUpdate(
-                mode = target?.mode ?: ProxyTargetMode.OfficialAndroid,
+                mode = mode,
                 channels = resolveLoggedInChannels(target),
+                channelAccounts = activeSummary?.accounts.orEmpty(),
+                selectedAccountId = activeSummary?.activeAccountId.orEmpty(),
             )
         } else {
             floatingOverlay?.hide()
@@ -124,16 +144,38 @@ internal class MpayProxyService : Service() {
         server.updateTarget(updated)
         MpayBridgeSession.prefs(this).edit().putString("proxy_mode_${updated.packageName}", mode.id).apply()
         val port = server.getPort()
-        publishState(ProxyRuntimeState(running = true, port = port, target = updated))
+        publishState(ProxyRuntimeState(running = true, port = port, target = updated, accountRevision = accountRevision))
         val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
-        nm?.notify(NOTIF_ID, buildNotification("127.0.0.1:$port · ${mode.displayName}（等待目标游戏连接）"))
+        nm?.notify(NOTIF_ID, buildNotification("127.0.0.1:$port · ${formatModeLabel(updated)}（等待目标游戏连接）"))
         syncOverlay(updated)
         val toastMsg = if (mode is ProxyTargetMode.Channel) {
-            "已切换为 ${mode.displayName}，游戏内点扫码登录生效"
+            "已切换为 ${formatModeLabel(updated)}，游戏内点扫码登录生效"
         } else {
             "已切换为 ${mode.displayName}"
         }
         Toast.makeText(this, toastMsg, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun switchAccountFromOverlay(channel: ChannelType, accountId: String) {
+        val server = sharedServer ?: return
+        if (!server.isRunning()) return
+        val current = server.activeTarget ?: return
+        if (!ChannelStore.selectAccount(this, current.gameKey, channel, accountId)) return
+        val summary = ChannelStore.summarizeAccount(this, current.gameKey, channel)
+        val updated = if (current.mode is ProxyTargetMode.Channel && current.mode.channelType == channel) {
+            current
+        } else {
+            val mode = ProxyTargetMode.Channel(channel)
+            MpayBridgeSession.prefs(this).edit().putString("proxy_mode_${current.packageName}", mode.id).apply()
+            current.copy(mode = mode).also { server.updateTarget(it) }
+        }
+        accountRevision += 1L
+        val port = server.getPort()
+        publishState(ProxyRuntimeState(running = true, port = port, target = updated, accountRevision = accountRevision))
+        val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
+        nm?.notify(NOTIF_ID, buildNotification("127.0.0.1:$port · ${formatModeLabel(updated)}（等待目标游戏连接）"))
+        syncOverlay(updated)
+        Toast.makeText(this, "已切换账号：${summary.nick}，游戏内点扫码登录生效", Toast.LENGTH_SHORT).show()
     }
 
     private fun startAsForeground(notification: Notification) {
@@ -204,6 +246,9 @@ internal class MpayProxyService : Service() {
         @Volatile
         private var sharedServer: MpayProxyServer? = null
 
+        @Volatile
+        private var accountRevision: Long = 0L
+
         private val _runtimeState = MutableStateFlow(ProxyRuntimeState())
         val runtimeState: StateFlow<ProxyRuntimeState> = _runtimeState.asStateFlow()
 
@@ -257,7 +302,7 @@ internal class MpayProxyService : Service() {
             val server = getOrCreateServer(appCtx)
             server.updateTarget(target)
             val port = if (server.isRunning()) server.getPort() else server.start(DEFAULT_PORT)
-            publishState(ProxyRuntimeState(running = true, port = port, target = target))
+            publishState(ProxyRuntimeState(running = true, port = port, target = target, accountRevision = accountRevision))
             val intent = Intent(appCtx, MpayProxyService::class.java)
             appCtx.startForegroundService(intent)
             return port
@@ -268,7 +313,7 @@ internal class MpayProxyService : Service() {
             if (!server.isRunning()) return
             server.updateTarget(target)
             val port = server.getPort()
-            publishState(ProxyRuntimeState(running = true, port = port, target = target))
+            publishState(ProxyRuntimeState(running = true, port = port, target = target, accountRevision = accountRevision))
             val nm = context.applicationContext.getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
             val intent = Intent(context.applicationContext, MpayProxyService::class.java)
             runCatching { context.applicationContext.startForegroundService(intent) }
@@ -285,7 +330,7 @@ internal class MpayProxyService : Service() {
         fun stopProxy(context: Context) {
             val appCtx = context.applicationContext
             sharedServer?.stop()
-            publishState(ProxyRuntimeState(running = false, port = -1, target = sharedServer?.activeTarget))
+            publishState(ProxyRuntimeState(running = false, port = -1, target = sharedServer?.activeTarget, accountRevision = accountRevision))
             appCtx.stopService(Intent(appCtx, MpayProxyService::class.java))
         }
     }

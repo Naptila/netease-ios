@@ -302,12 +302,13 @@ internal object GameChannelCatalog {
      */
     fun syncFromCloud(context: Context): CatalogSyncResult {
         val appCtx = context.applicationContext
+        val appVersion = installedAppVersion(appCtx)
         val current = loadCatalog(appCtx)
         var lastError = "网络不可用"
 
         for (endpoint in REMOTE_ENDPOINTS) {
             try {
-                val raw = unwrapIfGitHubContentsEnvelope(downloadRemoteJson(endpoint))
+                val raw = unwrapIfGitHubContentsEnvelope(downloadRemoteJson(endpoint, appVersion))
                 val parsed = parseCatalog(raw, CatalogSource.CLOUD)
                 if (parsed == null || parsed.meta.configVersion <= 0) {
                     lastError = "${endpoint.label} 返回配置格式无效"
@@ -340,13 +341,7 @@ internal object GameChannelCatalog {
      * Always reads changelog from channel_catalog.json instead of GitHub Release body.
      */
     fun checkAppUpdate(context: Context, syncedCatalogMeta: CatalogMeta? = null): AppUpdateOffer? {
-        val currentAppVersion = runCatching {
-            context.applicationContext.packageManager
-                .getPackageInfo(context.packageName, 0)
-                .versionName
-                .orEmpty()
-                .trim()
-        }.getOrDefault("")
+        val currentAppVersion = installedAppVersion(context)
         if (!isValidVersion(currentAppVersion)) return null
 
         val meta = syncedCatalogMeta ?: loadCatalog(context.applicationContext).meta
@@ -355,7 +350,7 @@ internal object GameChannelCatalog {
         }.orEmpty()
 
         val releaseOffer = runCatching {
-            val raw = downloadRemoteJson(GITHUB_LATEST_RELEASE_ENDPOINT)
+            val raw = downloadRemoteJson(GITHUB_LATEST_RELEASE_ENDPOINT, currentAppVersion)
             val root = JSONObject(raw)
             if (root.optBoolean("draft", false) || root.optBoolean("prerelease", false)) {
                 return@runCatching null
@@ -387,12 +382,21 @@ internal object GameChannelCatalog {
         return null
     }
 
+    private fun installedAppVersion(context: Context): String = runCatching {
+        context.applicationContext.packageManager
+            .getPackageInfo(context.packageName, 0)
+            .versionName
+            .orEmpty()
+            .trim()
+    }.getOrDefault("")
+
     @Throws(IOException::class)
-    private fun downloadRemoteJson(endpoint: RemoteEndpoint): String {
+    private fun downloadRemoteJson(endpoint: RemoteEndpoint, appVersion: String): String {
         val url = URL(endpoint.url)
         if (!url.protocol.equals("https", ignoreCase = true)) {
             throw IOException("仅允许 HTTPS 远程配置源")
         }
+        val uaVersion = appVersion.ifBlank { "0" }
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = endpoint.connectTimeoutMs
@@ -404,7 +408,7 @@ internal object GameChannelCatalog {
             }
             setRequestProperty("Accept-Encoding", "gzip")
             setRequestProperty("Cache-Control", "no-cache")
-            setRequestProperty("User-Agent", "netease-ios/2.0.4")
+            setRequestProperty("User-Agent", "netease-ios/$uaVersion")
         }
         return try {
             val code = conn.responseCode

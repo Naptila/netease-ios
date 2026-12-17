@@ -524,6 +524,43 @@ object AppIcons {
         }
     }
 
+    val Plus: ImageVector by lazy {
+        strokeIcon("Plus") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.1f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 5f)
+                lineTo(12f, 19f)
+                moveTo(5f, 12f)
+                lineTo(19f, 12f)
+            }
+        }
+    }
+
+    val Trash: ImageVector by lazy {
+        strokeIcon("Trash") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4f, 7f); lineTo(20f, 7f)
+                moveTo(9f, 7f); lineTo(9f, 5f)
+                quadTo(9f, 4f, 10f, 4f); lineTo(14f, 4f)
+                quadTo(15f, 4f, 15f, 5f); lineTo(15f, 7f)
+                moveTo(6.5f, 7f); lineTo(7.4f, 18.5f)
+                quadTo(7.5f, 20f, 9f, 20f); lineTo(15f, 20f)
+                quadTo(16.5f, 20f, 16.6f, 18.5f); lineTo(17.5f, 7f)
+                moveTo(10f, 11f); lineTo(10f, 16f)
+                moveTo(14f, 11f); lineTo(14f, 16f)
+            }
+        }
+    }
+
     private inline fun strokeIcon(
         name: String,
         block: ImageVector.Builder.() -> Unit

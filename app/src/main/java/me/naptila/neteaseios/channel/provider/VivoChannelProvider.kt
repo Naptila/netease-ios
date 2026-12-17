@@ -112,7 +112,13 @@ internal object VivoChannelProvider {
             throw IllegalStateException("未找到可用的 VIVO 小号")
         }
 
-        val prev = ChannelStore.loadCredJson(context, gameKey, ChannelType.VIVO)
+        val resolvedOpenId = data.optString("openId").ifBlank { openidParam }
+        val prev = ChannelStore.loadCredJsonForAccount(
+            context,
+            gameKey,
+            ChannelType.VIVO,
+            resolvedOpenId.ifBlank { subs.first().id },
+        )
         val prevSubId = prev?.optString("subOpenId").orEmpty()
         val chosen = subs.firstOrNull { it.id == prevSubId } ?: subs.first()
         val (openToken, cookiesAfterUse) = useSubAccount(gamePackage, cookies, chosen.id)

@@ -132,7 +132,7 @@ internal object MyAppWeChatChannelProvider {
             val n = uJson.optString("nickname")
             if (n.isNotBlank()) nick = n
         }
-        val prev = ChannelStore.loadCredJson(context, gameKey, ChannelType.MYAPP)
+        val prev = ChannelStore.loadCredJsonForAccount(context, gameKey, ChannelType.MYAPP, openid)
         val cred = JSONObject().apply {
             put("openid", openid)
             put("atk", atk)

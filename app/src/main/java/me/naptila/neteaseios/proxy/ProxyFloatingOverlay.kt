@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.Gravity
@@ -20,8 +21,10 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
-import me.naptila.neteaseios.R
+import me.naptila.neteaseios.channel.BrandVisuals
+import me.naptila.neteaseios.channel.ChannelSavedAccount
 import me.naptila.neteaseios.channel.ChannelType
 import kotlin.math.abs
 
@@ -33,6 +36,7 @@ import kotlin.math.abs
 internal class ProxyFloatingOverlay(
     private val context: Context,
     private val onSwitchMode: (ProxyTargetMode) -> Unit,
+    private val onSwitchAccount: (ChannelType, String) -> Unit,
     private val onOpenMainApp: () -> Unit,
     private val onStopProxy: () -> Unit,
 ) {
@@ -50,18 +54,36 @@ internal class ProxyFloatingOverlay(
     private var iosChipView: TextView? = null
     private var channelSectionView: LinearLayout? = null
     private var channelGridView: LinearLayout? = null
+    private var accountSectionView: LinearLayout? = null
+    private var accountHeaderLabelView: TextView? = null
+    private var accountChevronView: TextView? = null
+    private var accountScrollView: MaxHeightScrollView? = null
+    private var accountListView: LinearLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
 
     private var expanded: Boolean = false
+    private var accountsExpanded: Boolean = false
     private var currentMode: ProxyTargetMode = ProxyTargetMode.OfficialAndroid
     private var loggedInChannels: List<ChannelType> = emptyList()
+    private var activeChannelAccounts: List<ChannelSavedAccount> = emptyList()
+    private var activeAccountId: String = ""
     private var snappedRight: Boolean = true
     private var yRatio: Float = 0.28f
 
-    fun showOrUpdate(mode: ProxyTargetMode, channels: List<ChannelType> = loggedInChannels) {
+    fun showOrUpdate(
+        mode: ProxyTargetMode,
+        channels: List<ChannelType> = loggedInChannels,
+        channelAccounts: List<ChannelSavedAccount> = activeChannelAccounts,
+        selectedAccountId: String = activeAccountId,
+    ) {
         runOnMain {
+            if (mode != currentMode) {
+                accountsExpanded = false
+            }
             currentMode = mode
             loggedInChannels = channels
+            activeChannelAccounts = channelAccounts
+            activeAccountId = selectedAccountId
             if (!Settings.canDrawOverlays(context)) {
                 hideInternal()
                 return@runOnMain
@@ -85,6 +107,7 @@ internal class ProxyFloatingOverlay(
             val edgeMargin = dp(10)
             params.y = (sh * yRatio).toInt().coerceIn(dp(24), (sh - dp(64)).coerceAtLeast(dp(24)))
             if (expanded) {
+                accountScrollView?.requestLayout()
                 params.x = params.x.coerceIn(edgeMargin, (sw - view.width - edgeMargin).coerceAtLeast(edgeMargin))
             } else {
                 params.x = if (snappedRight) (sw - view.width - edgeMargin).coerceAtLeast(edgeMargin) else edgeMargin
@@ -222,8 +245,14 @@ internal class ProxyFloatingOverlay(
         iosChipView = null
         channelSectionView = null
         channelGridView = null
+        accountSectionView = null
+        accountHeaderLabelView = null
+        accountChevronView = null
+        accountScrollView = null
+        accountListView = null
         layoutParams = null
         expanded = false
+        accountsExpanded = false
         if (view != null) {
             runCatching { windowManager?.removeView(view) }
         }
@@ -231,6 +260,9 @@ internal class ProxyFloatingOverlay(
 
     private fun setExpandedInternal(expand: Boolean) {
         expanded = expand
+        if (!expand) {
+            accountsExpanded = false
+        }
         pillContainer?.visibility = if (expand) View.GONE else View.VISIBLE
         panelContainer?.visibility = if (expand) View.VISIBLE else View.GONE
         refreshContentInternal()
@@ -253,60 +285,15 @@ internal class ProxyFloatingOverlay(
         styleModeChip(androidChipView, selected = isAndroid)
         styleModeChip(iosChipView, selected = isIos)
         rebuildChannelChipsInternal()
+        rebuildAccountSelectorInternal()
     }
 
     private fun applyModeIcon(view: ImageView?, mode: ProxyTargetMode) {
         if (view == null) return
-        when (mode) {
-            ProxyTargetMode.OfficialAndroid -> {
-                view.setImageResource(R.drawable.ic_brand_android)
-                view.setColorFilter(Color.parseColor("#4ADE80"))
-            }
-            ProxyTargetMode.OfficialIos -> {
-                view.setImageResource(R.drawable.ic_brand_apple)
-                view.setColorFilter(Color.WHITE)
-            }
-            is ProxyTargetMode.Channel -> {
-                when (mode.channelType) {
-                    ChannelType.M4399 -> {
-                        view.setImageResource(R.drawable.ic_brand_4399)
-                        view.clearColorFilter()
-                    }
-                    ChannelType.BILIBILI -> {
-                        view.setImageResource(R.drawable.ic_brand_bilibili)
-                        view.setColorFilter(Color.parseColor("#FF85AD"))
-                    }
-                    ChannelType.HUAWEI -> {
-                        view.setImageResource(R.drawable.ic_brand_huawei)
-                        view.setColorFilter(Color.parseColor("#F87171"))
-                    }
-                    ChannelType.HONOR -> {
-                        view.setImageResource(R.drawable.ic_brand_honor)
-                        view.setColorFilter(Color.parseColor("#60A5FA"))
-                    }
-                    ChannelType.VIVO -> {
-                        view.setImageResource(R.drawable.ic_brand_vivo)
-                        view.setColorFilter(Color.parseColor("#818CF8"))
-                    }
-                    ChannelType.OPPO -> {
-                        view.setImageResource(R.drawable.ic_brand_oppo)
-                        view.setColorFilter(Color.parseColor("#34D399"))
-                    }
-                    ChannelType.MYAPP -> {
-                        view.setImageResource(R.drawable.ic_brand_wechat)
-                        view.setColorFilter(Color.parseColor("#4ADE80"))
-                    }
-                    ChannelType.MYAPP_QQ -> {
-                        view.setImageResource(R.drawable.ic_brand_qq)
-                        view.setColorFilter(Color.parseColor("#38BDF8"))
-                    }
-                    ChannelType.UC -> {
-                        view.setImageResource(R.drawable.ic_brand_uc)
-                        view.clearColorFilter()
-                    }
-                }
-            }
-        }
+        val visual = BrandVisuals.forMode(mode)
+        view.setImageResource(visual.drawableRes)
+        val tint = visual.overlayTintArgb
+        if (tint != null) view.setColorFilter(tint) else view.clearColorFilter()
     }
 
     private fun rebuildChannelChipsInternal() {
@@ -364,6 +351,94 @@ internal class ProxyFloatingOverlay(
         }
     }
 
+    private fun rebuildAccountSelectorInternal() {
+        val section = accountSectionView ?: return
+        val headerLabel = accountHeaderLabelView ?: return
+        val chevron = accountChevronView ?: return
+        val scroll = accountScrollView ?: return
+        val list = accountListView ?: return
+        val activeChannel = (currentMode as? ProxyTargetMode.Channel)?.channelType
+
+        if (activeChannel == null || activeChannelAccounts.size <= 1) {
+            section.visibility = View.GONE
+            accountsExpanded = false
+            scroll.visibility = View.GONE
+            list.removeAllViews()
+            return
+        }
+
+        section.visibility = View.VISIBLE
+        val activeAcct = activeChannelAccounts.firstOrNull { it.id == activeAccountId }
+            ?: activeChannelAccounts.first()
+        headerLabel.text = "账号：${activeAcct.nick}"
+        chevron.text = "${activeChannelAccounts.size} ${if (accountsExpanded) "▴" else "▾"}"
+        scroll.visibility = if (accountsExpanded) View.VISIBLE else View.GONE
+        list.removeAllViews()
+
+        if (!accountsExpanded) return
+
+        val duplicateNicks = activeChannelAccounts.groupingBy { it.nick }.eachCount().filterValues { it > 1 }.keys
+        activeChannelAccounts.forEachIndexed { idx, acct ->
+            val isCurrent = acct.id == activeAcct.id
+            val tail = if (acct.nick in duplicateNicks) {
+                val t = acct.uid.ifBlank { acct.id }.takeLast(4)
+                if (t.isNotBlank()) " (…$t)" else ""
+            } else {
+                ""
+            }
+            val itemView = TextView(context).apply {
+                text = if (isCurrent) "✓ ${acct.nick}$tail" else "${acct.nick}$tail"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = if (isCurrent) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(9), dp(6), dp(9), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (idx > 0) topMargin = dp(4)
+                }
+                setOnClickListener {
+                    if (!isCurrent) {
+                        onSwitchAccount(activeChannel, acct.id)
+                    }
+                    setExpandedInternal(false)
+                }
+            }
+            styleModeChip(itemView, selected = isCurrent)
+            list.addView(itemView)
+        }
+        scroll.scrollTo(0, 0)
+        scroll.requestLayout()
+    }
+
+    private fun computeAccountListMaxHeight(): Int {
+        val (sw, sh) = screenSize()
+        val isLandscape = sw > sh
+        val channelRows = if (loggedInChannels.isEmpty()) {
+            0
+        } else {
+            val cols = if (loggedInChannels.size <= 2) loggedInChannels.size else 3
+            (loggedInChannels.size + cols - 1) / cols
+        }
+        val reservedPx = dp(200) + channelRows * dp(36)
+        val availablePx = (sh - reservedPx).coerceAtLeast(dp(72))
+        val capPx = if (isLandscape) dp(128) else dp(220)
+        return availablePx.coerceAtMost(capPx)
+    }
+
+    private class MaxHeightScrollView(
+        context: Context,
+        private val maxHeightProvider: () -> Int,
+    ) : ScrollView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val maxPx = maxHeightProvider().coerceAtLeast(1)
+            val clampedSpec = MeasureSpec.makeMeasureSpec(maxPx, MeasureSpec.AT_MOST)
+            super.onMeasure(widthMeasureSpec, clampedSpec)
+        }
+    }
+
     private fun clampToScreen(snapEdge: Boolean) {
         val view = rootView ?: return
         val lp = layoutParams ?: return
@@ -397,12 +472,7 @@ internal class ProxyFloatingOverlay(
             setPadding(dp(10), dp(7), dp(12), dp(7))
             alpha = 0.88f
             elevation = dp(4).toFloat()
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(18).toFloat()
-                setColor(COLOR_SURFACE_PILL)
-                setStroke(dp(1), COLOR_BORDER)
-            }
+            background = roundedBg(COLOR_SURFACE_PILL, dp(18), COLOR_BORDER)
         }
 
         val iconView = ImageView(context).apply {
@@ -432,15 +502,10 @@ internal class ProxyFloatingOverlay(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
             elevation = dp(6).toFloat()
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(16).toFloat()
-                setColor(COLOR_SURFACE_PANEL)
-                setStroke(dp(1), COLOR_BORDER)
-            }
+            background = roundedBg(COLOR_SURFACE_PANEL, dp(16), COLOR_BORDER)
         }
 
-        // Header row: status dot + title + collapse button
+        // Header row: mode icon + title + collapse button
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -553,6 +618,78 @@ internal class ProxyFloatingOverlay(
         channelGridView = channelGrid
         panel.addView(channelSection)
 
+        // Expandable channel multi-account selector (shown only when active channel has >= 2 accounts)
+        val accountSection = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(8)
+            }
+        }
+        val accountTrigger = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(9), dp(6), dp(9), dp(6))
+            background = roundedBg(COLOR_CHIP_IDLE, dp(10), COLOR_BORDER)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            setOnClickListener {
+                accountsExpanded = !accountsExpanded
+                rebuildAccountSelectorInternal()
+                rootView?.post { clampToScreen(snapEdge = false) }
+            }
+        }
+        val accountHeaderLabel = TextView(context).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
+        }
+        val accountChevron = TextView(context).apply {
+            setTextColor(COLOR_MUTED_TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            maxLines = 1
+        }
+        accountTrigger.addView(accountHeaderLabel)
+        accountTrigger.addView(accountChevron)
+        val accountScroll = MaxHeightScrollView(context) { computeAccountListMaxHeight() }.apply {
+            visibility = View.GONE
+            isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(5)
+            }
+        }
+        val accountList = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        accountScroll.addView(accountList)
+        accountSection.addView(accountTrigger)
+        accountSection.addView(accountScroll)
+        accountSectionView = accountSection
+        accountHeaderLabelView = accountHeaderLabel
+        accountChevronView = accountChevron
+        accountScrollView = accountScroll
+        accountListView = accountList
+        panel.addView(accountSection)
+
         // Bottom actions: Open main app / Stop proxy
         val actionRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -637,245 +774,12 @@ internal class ProxyFloatingOverlay(
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), context.resources.displayMetrics).toInt()
 
     companion object {
-        internal val COLOR_SURFACE_PILL = Color.parseColor("#D6141B2D")
-        private val COLOR_SURFACE_PANEL = Color.parseColor("#EB141B2D")
-        internal val COLOR_BORDER = Color.parseColor("#38FFFFFF")
-        internal val COLOR_GREEN_DOT = Color.parseColor("#4ADE80")
-        private val COLOR_ACCENT = Color.parseColor("#2563EB")
-        internal val COLOR_CHIP_IDLE = Color.parseColor("#24FFFFFF")
-        internal val COLOR_MUTED_TEXT = Color.parseColor("#CBD5E1")
-        private val COLOR_DANGER = Color.parseColor("#DC2626")
+        private const val COLOR_SURFACE_PILL = 0xD6141B2D.toInt()
+        private const val COLOR_SURFACE_PANEL = 0xEB141B2D.toInt()
+        private const val COLOR_BORDER = 0x38FFFFFF
+        private const val COLOR_ACCENT = 0xFF2563EB.toInt()
+        private const val COLOR_CHIP_IDLE = 0x24FFFFFF
+        private const val COLOR_MUTED_TEXT = 0xFFCBD5E1.toInt()
+        private const val COLOR_DANGER = 0xFFDC2626.toInt()
     }
-}
-
-/**
- * Temporary floating pill shown only during Classic Mode's single-pass prepare window
- * (while MainActivity is in the background serving GMWebviewActivity on 127.0.0.1).
- * Automatically dismissed once preparation completes, fails, times out, or is cancelled.
- */
-internal class ClassicPrepareOverlay(
-    context: Context,
-    private val onCancel: () -> Unit,
-) {
-    private val appContext = context.applicationContext
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-
-    private var rootView: LinearLayout? = null
-    private var labelView: TextView? = null
-    private var layoutParams: WindowManager.LayoutParams? = null
-    private var snappedRight: Boolean = true
-    private var yRatio: Float = 0.18f
-
-    fun show(label: String = "准备 iOS 中…") {
-        runOnMain {
-            if (!Settings.canDrawOverlays(appContext)) {
-                hideInternal()
-                return@runOnMain
-            }
-            if (rootView == null) {
-                attachInternal(label)
-            } else {
-                labelView?.text = label
-            }
-        }
-    }
-
-    fun hide() {
-        runOnMain { hideInternal() }
-    }
-
-    fun onScreenMetricsChanged() {
-        runOnMain {
-            val view = rootView ?: return@runOnMain
-            val lp = layoutParams ?: return@runOnMain
-            val (_, sh) = screenSize()
-            lp.y = (sh * yRatio).toInt().coerceIn(dp(24), (sh - dp(64)).coerceAtLeast(dp(24)))
-            clampToScreen(view, lp)
-            view.post { clampToScreen(view, lp) }
-        }
-    }
-
-    private fun runOnMain(block: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun attachInternal(label: String) {
-        val wm = windowManager ?: return
-        val (sw, sh) = screenSize()
-
-        val pill = LinearLayout(appContext).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(11), dp(7), dp(8), dp(7))
-            alpha = 0.90f
-            elevation = dp(4).toFloat()
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(18).toFloat()
-                setColor(ProxyFloatingOverlay.COLOR_SURFACE_PILL)
-                setStroke(dp(1), ProxyFloatingOverlay.COLOR_BORDER)
-            }
-        }
-
-        val iconView = ImageView(appContext).apply {
-            setImageResource(R.drawable.ic_brand_apple)
-            setColorFilter(Color.WHITE)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply {
-                marginEnd = dp(6)
-            }
-        }
-
-        val text = TextView(appContext).apply {
-            this.text = label
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            includeFontPadding = false
-            maxLines = 1
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                marginEnd = dp(8)
-            }
-        }
-        labelView = text
-
-        val cancelBtn = TextView(appContext).apply {
-            this.text = "取消"
-            setTextColor(ProxyFloatingOverlay.COLOR_MUTED_TEXT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(dp(7), dp(3), dp(7), dp(3))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(10).toFloat()
-                setColor(ProxyFloatingOverlay.COLOR_CHIP_IDLE)
-            }
-            setOnClickListener {
-                hideInternal()
-                onCancel()
-            }
-        }
-
-        pill.addView(iconView)
-        pill.addView(text)
-        pill.addView(cancelBtn)
-
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (sw - dp(150)).coerceAtLeast(dp(10))
-            y = (sh * yRatio).toInt().coerceIn(dp(28), (sh - dp(72)).coerceAtLeast(dp(28)))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-        }
-
-        val touchSlop = ViewConfiguration.get(appContext).scaledTouchSlop
-        var downRawX = 0f
-        var downRawY = 0f
-        var startX = 0
-        var startY = 0
-        var dragging = false
-
-        pill.setOnTouchListener { _, event ->
-            val lp = layoutParams ?: return@setOnTouchListener false
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downRawX = event.rawX
-                    downRawY = event.rawY
-                    startX = lp.x
-                    startY = lp.y
-                    dragging = false
-                    true
-                }
-
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - downRawX).toInt()
-                    val dy = (event.rawY - downRawY).toInt()
-                    if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
-                        dragging = true
-                    }
-                    if (dragging) {
-                        val (w, h) = screenSize()
-                        val vw = pill.width.takeIf { it > 0 } ?: dp(140)
-                        val vh = pill.height.takeIf { it > 0 } ?: dp(34)
-                        lp.x = (startX + dx).coerceIn(dp(6), (w - vw - dp(6)).coerceAtLeast(dp(6)))
-                        lp.y = (startY + dy).coerceIn(dp(20), (h - vh - dp(20)).coerceAtLeast(dp(20)))
-                        runCatching { wm.updateViewLayout(pill, lp) }
-                    }
-                    true
-                }
-
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (dragging) {
-                        val (w, h) = screenSize()
-                        val vw = pill.width.takeIf { it > 0 } ?: dp(140)
-                        snappedRight = (lp.x + vw / 2) >= w / 2
-                        yRatio = (lp.y.toFloat() / h.coerceAtLeast(1)).coerceIn(0.05f, 0.90f)
-                        clampToScreen(pill, lp)
-                    }
-                    true
-                }
-
-                else -> false
-            }
-        }
-
-        val added = runCatching {
-            wm.addView(pill, params)
-            true
-        }.getOrDefault(false)
-
-        if (added) {
-            rootView = pill
-            layoutParams = params
-            pill.post { clampToScreen(pill, params) }
-        }
-    }
-
-    private fun clampToScreen(view: View, lp: WindowManager.LayoutParams) {
-        val (sw, sh) = screenSize()
-        val vw = view.width.takeIf { it > 0 } ?: dp(140)
-        val vh = view.height.takeIf { it > 0 } ?: dp(34)
-        val marginX = dp(10)
-        val marginY = dp(24)
-        val maxX = (sw - vw - marginX).coerceAtLeast(marginX)
-        val maxY = (sh - vh - marginY).coerceAtLeast(marginY)
-        lp.x = if (snappedRight) maxX else marginX
-        lp.y = lp.y.coerceIn(marginY, maxY)
-        runCatching { windowManager?.updateViewLayout(view, lp) }
-    }
-
-    private fun hideInternal() {
-        val view = rootView
-        rootView = null
-        labelView = null
-        layoutParams = null
-        if (view != null) {
-            runCatching { windowManager?.removeView(view) }
-        }
-    }
-
-    private fun screenSize(): Pair<Int, Int> {
-        val wm = windowManager
-        if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = wm.currentWindowMetrics.bounds
-            return bounds.width() to bounds.height()
-        }
-        val dm: DisplayMetrics = appContext.resources.displayMetrics
-        return dm.widthPixels to dm.heightPixels
-    }
-
-    private fun dp(value: Int): Int =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), appContext.resources.displayMetrics).toInt()
 }

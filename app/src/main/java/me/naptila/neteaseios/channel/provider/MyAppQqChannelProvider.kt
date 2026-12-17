@@ -139,7 +139,7 @@ internal object MyAppQqChannelProvider {
             val n = uJson.optString("nickname")
             if (n.isNotBlank()) nick = n
         }
-        val prev = ChannelStore.loadCredJson(context, gameKey, ChannelType.MYAPP_QQ)
+        val prev = ChannelStore.loadCredJsonForAccount(context, gameKey, ChannelType.MYAPP_QQ, openid)
         val cred = JSONObject().apply {
             put("openid", openid)
             put("atk", atk)

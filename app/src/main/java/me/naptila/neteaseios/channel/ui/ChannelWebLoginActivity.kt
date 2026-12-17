@@ -13,6 +13,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -147,7 +148,21 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
         )
         setContentView(root)
 
-        startLoading()
+        val freshSession = intent.getBooleanExtra(EXTRA_FRESH_SESSION, true)
+        if (freshSession) {
+            runCatching { WebStorage.getInstance().deleteAllData() }
+            val cm = CookieManager.getInstance()
+            cm.removeAllCookies {
+                cm.flush()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        startLoading()
+                    }
+                }
+            }
+        } else {
+            startLoading()
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -700,6 +715,7 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
         const val EXTRA_PACKAGE_NAME = "extra_package_name"
         const val EXTRA_GAME_ID = "extra_game_id"
         const val EXTRA_QR_WEB_URL = "extra_qr_web_url"
+        const val EXTRA_FRESH_SESSION = "extra_fresh_session"
         const val EXTRA_NICK = "extra_nick"
 
         fun createIntent(
@@ -708,11 +724,13 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
             packageName: String,
             detectedGameId: String?,
             qrWebUrl: String? = null,
+            freshSession: Boolean = true,
         ): Intent = Intent(context, ChannelWebLoginActivity::class.java).apply {
             putExtra(EXTRA_CHANNEL_ID, channel.id)
             putExtra(EXTRA_PACKAGE_NAME, packageName)
             if (!detectedGameId.isNullOrBlank()) putExtra(EXTRA_GAME_ID, detectedGameId)
             if (!qrWebUrl.isNullOrBlank()) putExtra(EXTRA_QR_WEB_URL, qrWebUrl)
+            putExtra(EXTRA_FRESH_SESSION, freshSession)
         }
     }
 }

@@ -8,7 +8,7 @@ Guidelines for AI coding agents working on `netease-ios`.
 
 1. **代理模式 (Local MPay Proxy Engine, default tab)** — Launches unmodified official NetEase games via their exported `UniDeepLinkActivity` with `CHANNEL_MAIN_HOST=http://127.0.0.1:<port>&ENABLE_IP_V6=0` pointing at a local foreground-service HTTP proxy (`MpayProxyService` + `MpayProxyServer`). Supports:
    - **安卓官服 (`src_client_type = 1`, default) ↔ iOS 官服 (`src_client_type = 2`)** login and live same-account switching without deleting the account or re-entering credentials, plus permanent in-game QR login.
-   - **9 third-party Android channels** (`4399com`, `bilibili_sdk`, `huawei`, `honor_sdk`, `nearme_vivo`, `oppo`, `myapp`, `myapp_qq`, `uc_platform`), where tapping in-game QR login automatically exchanges and injects the logged-in channel session.
+   - **9 third-party Android channels** (`4399com`, `bilibili_sdk`, `huawei`, `honor_sdk`, `nearme_vivo`, `oppo`, `myapp`, `myapp_qq`, `uc_platform`) with **multi-account management** per game/channel, where tapping in-game QR login automatically exchanges and injects the active channel account session.
 2. **经典模式 (Classic GM Bridge Engine, fallback tab)** — Original single-pass iOS-only (`src_client_type = 2`) preparation via UniSDK (`GMWebviewActivity`) and MPay (`loadMpaySession`).
 
 - **Application ID / Namespace**: `me.naptila.neteaseios`
@@ -18,11 +18,16 @@ Guidelines for AI coding agents working on `netease-ios`.
 
 ## Source Layout
 
-- `app/src/main/assets/channel_catalog.json` - Bundled fallback per-game channel metadata catalog (49 games with semantic app `version`, dedicated numeric `config_version` for silent hot-updates, `updated_at`, `changelog`; `xiaomi_app` excluded, no `name` fields, no `log_key` secrets). Synced from GitHub Contents API (`api.github.com/repos/Naptila/netease-ios/contents/app/src/main/assets/channel_catalog.json?ref=main`) with `raw.githubusercontent.com` and `https://dl.naptila.cc/netease-ios/channel_catalog.json` as fallbacks.
+- `gradle.properties` - Holds `app.version` as the single source of truth for the semantic app version.
+- `CHANGELOG.md` - Single source of truth for per-version release history (`## vX.Y.Z (YYYY-MM-DD)` sections); synced automatically into `channel_catalog.json` during builds (`:app:syncCatalogMetadata`) and extracted by `.github/workflows/release.yml` as the GitHub Release body.
+- `app/src/main/assets/channel_catalog.json` - Bundled fallback per-game channel metadata catalog (49 games; `version`, `updated_at`, and `changelog` auto-synced from `gradle.properties` + `CHANGELOG.md`; dedicated numeric `config_version` for silent hot-updates; `xiaomi_app` excluded, no `name` fields, no `log_key` secrets). Synced from GitHub Contents API (`api.github.com/repos/Naptila/netease-ios/contents/app/src/main/assets/channel_catalog.json?ref=main`) with `raw.githubusercontent.com` and `https://dl.naptila.cc/netease-ios/channel_catalog.json` as fallbacks.
 - `app/src/main/res/drawable/` & `drawable-nodpi/` - Adaptive app icons plus official brand icons (`ic_brand_android/apple/bilibili/huawei/honor/vivo/oppo/wechat/qq.xml` and `ic_brand_4399/uc.png`).
 - `app/src/main/java/me/naptila/neteaseios/`
-  - `MainActivity.kt` - Hosts `BridgeUiState`, coordinates both Local Proxy (`MpayProxyService`, channel auth flows) and Classic GM Bridge (`MpayBridgeSession`, SAF `ACTION_OPEN_DOCUMENT_TREE`), and persists preferences (`netease_mpay_bridge`).
-  - `bridge/` - Classic GM Bridge engine (keep untouched unless changing Classic Mode):
+  - `MainActivity.kt` - Thin lifecycle shell hosting `BridgeUiState`, registering `ActivityResultContracts`, observing `MpayProxyService.runtimeState`, and wiring `ProxyChannelController` + `ClassicBridgeController` to `BridgeScreen` and `MainModalDialogs`.
+  - `MainPreferences.kt` - Typed persistence and state hydration helper for `netease_mpay_bridge` `SharedPreferences`.
+  - `bridge/` - Classic GM Bridge engine (keep core protocol/storage files untouched unless changing Classic Mode):
+    - `ClassicBridgeController.kt` - Orchestrates Classic Mode SAF directory grants, `MpayBridgeSession` launch, `ClassicPrepareOverlay`, and classic compatibility toggles.
+    - `ClassicPrepareOverlay.kt` - Temporary native-View `WindowManager` pill shown only during Classic Mode's prepare pass.
     - `BridgeProtocol.kt` - `GameSpec`, MPay protocol constants, and package/UID/`game_id` validation.
     - `GameTarget.kt` - Installed launcher app enumeration, `LruCache` app icon loader, and target path/URI helpers.
     - `SeedStorage.kt` - Manual dual-mode seed writer (`STANDARD` via `.widget_file_provider`, `SAF_MEDIA` via SAF `Android/media`), per-game preferences (`seed_mode_<pkg>`, `seed_non_empty_token_<pkg>`, `seed_is_remember_<pkg>`), pre-launch readiness checks, primary-storage path resolution, and temp-file cleanup.
@@ -30,28 +35,37 @@ Guidelines for AI coding agents working on `netease-ios`.
     - `BridgePage.kt` - Self-contained HTML/JS bridge page rendered inside `GMWebviewActivity` (`gameContextInfo` -> `/prepare` -> `loadMpaySession` -> `/submitted` or `/failed`).
     - `HttpRequest.kt` - Bounded HTTP/1.1 parser (8 KB header limit, 4 KB body limit).
   - `proxy/` - Local MPay Proxy engine:
-    - `MpayProxyConfig.kt` - `ProxyDebugFlags.ENABLE_DEBUG_SETTINGS` (compile-time switch, MUST stay `false` for releases), `ProxyTargetMode` (`OfficialAndroid`, `OfficialIos`, `Channel`), `ActiveProxyTarget`, `ProxyRuntimeState`.
+    - `ProxyChannelController.kt` - Orchestrates Proxy Mode selection, channel auth & multi-account switching/removal, sub-account switching, overlay permission flow, deeplink overrides, proxy start/stop, and silent catalog/update checks.
+    - `MpayProxyConfig.kt` - `ProxyDebugFlags.ENABLE_DEBUG_SETTINGS` (compile-time switch, MUST stay `false` for releases), `ProxyTargetMode` (`OfficialAndroid`, `OfficialIos`, `Channel`), `ActiveProxyTarget`, `ProxyRuntimeState` (including `accountRevision`).
     - `MpayProxyServer.kt` - Loopback `127.0.0.1` HTTP/1.1 proxy forwarding to `https://service.mkey.163.com` (config/login_methods QR patching, legacy MPay `5.6.0` iOS fallback via `ad_platform_list` + `modules.login.force_use_platform = 2` on `/config` when `OfficialIos`, `cv=c3.15.0` rewrite on `/api/qrcode/create_login`, armed channel QR bridge, and official `src_client_type` + optional QR `is_from_ticket_login` rewriting).
-    - `MpayProxyService.kt` - Foreground `dataSync` service with `PARTIAL_WAKE_LOCK`, optional floating overlay hosting (`proxy_floating_overlay`), live target hot-swap (`updateTargetIfRunning`), and `DeepLinkLauncher`.
-    - `ProxyFloatingOverlay.kt` - Lightweight native-View `WindowManager` overlays (`ProxyFloatingOverlay` for Proxy Mode with brand icon pill, quick Android/iOS + logged-in channel switching, and stop action; `ClassicPrepareOverlay` temporary pill shown only during Classic Mode prepare pass).
+    - `MpayProxyService.kt` - Foreground `dataSync` service with `PARTIAL_WAKE_LOCK`, optional floating overlay hosting (`proxy_floating_overlay`), live mode & channel-account hot-swap (`updateTargetIfRunning`, `switchAccountFromOverlay`), and `DeepLinkLauncher`.
+    - `ProxyFloatingOverlay.kt` - Lightweight native-View `WindowManager` overlay for Proxy Mode with brand icon pill (`BrandVisuals`), quick Android/iOS + logged-in channel switching, collapsible orientation-aware `MaxHeightScrollView` multi-account switcher, and stop action.
     - `AppManifestInspector.kt` - Dynamically reads target APK `AndroidManifest.xml` (`UniDeepLinkActivity` intent-filter URI, `usesCleartextTraffic`) and `assets/ntunisdk_common_data` / `netease_data` (`JF_GAMEID`) via `createPackageContext`.
     - `ProxyLog.kt` - In-memory rolling 150-line `StateFlow<List<String>>` diagnostic log.
   - `channel/` - Multi-channel authentication & session refresh subsystem:
-    - `ChannelModels.kt` - `ChannelAuthKind`, `ChannelType` (9 channels), `ChannelConfig`, `ChannelSession`, `ChannelSubAccount`, `Qr*`/`Uc*` models.
-    - `GameChannelCatalog.kt` - Loads bundled `assets/channel_catalog.json` or newer cached `filesDir/channel_catalog_cloud.json` (by numeric `config_version`), silently checks GitHub Contents API (`Accept: application/vnd.github.raw+json`, with base64 envelope fallback) -> GitHub Raw -> `dl.naptila.cc` on every startup and atomically overwrites local cache when `remote.config_version > local.config_version`. Also provides `checkAppUpdate` (GitHub Releases `/releases/latest` for version/URL, catalog semantic `version` fallback, always reading `changelog` from `channel_catalog.json` rather than GitHub Release body) to show the manual-click GitHub update dialog when a newer APK is published.
-    - `ChannelStore.kt` - Persists channel credentials, device states, sub-account selections, and overrides in `netease_channel_creds` `SharedPreferences`.
+    - `ChannelModels.kt` - `ChannelAuthKind`, `ChannelType` (9 channels), `ChannelConfig`, `ChannelSession`, `ChannelSubAccount`, `ChannelSavedAccount`, `ChannelAccountSummary`, `Qr*`/`Uc*` models.
+    - `BrandVisuals.kt` - Pure-Android ARGB/Drawable single source of truth for official & channel brand icons/accents shared by Compose UI and `ProxyFloatingOverlay`.
+    - `GameChannelCatalog.kt` - Loads bundled `assets/channel_catalog.json` or newer cached `filesDir/channel_catalog_cloud.json` (by numeric `config_version`), silently checks GitHub Contents API (`Accept: application/vnd.github.raw+json`, with base64 envelope fallback) -> GitHub Raw -> `dl.naptila.cc` on every startup (reading `User-Agent` version dynamically from `PackageManager`) and atomically overwrites local cache when `remote.config_version > local.config_version`. Also provides `checkAppUpdate` (GitHub Releases `/releases/latest` for version/URL, catalog semantic `version` fallback, always reading `changelog` from `channel_catalog.json` rather than GitHub Release body) to show the manual-click GitHub update dialog when a newer APK is published.
+    - `ChannelStore.kt` - Multi-account credential store (`accts_<gameKey>_<channel>` with automatic atomic migration from legacy single-account `cred_<gameKey>_<channel>`), per-account `loadCredJsonForAccount` lookup, active account switching/removal, device states, and custom config overrides in `netease_channel_creds` `SharedPreferences`.
     - `ChannelSessionManager.kt` - Unified facade dispatching `prepareSession`, `startQr`, `pollQr`, and `cancelQr`.
     - `net/ChannelHttp.kt` - Shared HTTP, MD5/HMAC/AES/RSA crypto, query/form, and cookie utilities.
     - `net/QrBitmapGenerator.kt` - Pure-Kotlin QR code renderer (Versions 1–14) and Base64 PNG decoder.
-    - `ui/ChannelWebLoginActivity.kt` - In-app WebView login (`exported="false"`) for 4399, VIVO, MyApp QQ, OPPO (`HeytapNativeApi` JS bridge + popup WebView), and Huawei/Honor same-device web QR login.
+    - `ui/ChannelWebLoginActivity.kt` - In-app WebView login (`exported="false"`) for 4399, VIVO, MyApp QQ, OPPO (`HeytapNativeApi` JS bridge + popup WebView), and Huawei/Honor same-device web QR login; clears WebView cookies & `WebStorage` before loading fresh sessions (`EXTRA_FRESH_SESSION`) so adding additional accounts never silently re-auths the previous account.
     - `provider/` - One self-contained provider per channel: `M4399ChannelProvider.kt`, `BilibiliChannelProvider.kt`, `HuaweiChannelProvider.kt`, `HonorChannelProvider.kt`, `VivoChannelProvider.kt`, `OppoChannelProvider.kt`, `MyAppWeChatChannelProvider.kt`, `MyAppQqChannelProvider.kt`, `UcChannelProvider.kt`.
   - `ui/` - Compose Material 3 presentation layer:
-    - `BridgeScreen.kt` - Main screen, app picker dialog, status banner, `代理模式` / `经典模式` tab switcher, and Classic Mode `PrepareIosCard`.
-    - `ProxyEngineCard.kt` - Proxy Mode UI: official 2-column mode selector (`安卓官服` 1st, `iOS 官服` 2nd), 3-column channel icon grid + `ChannelDetailBar` (with VIVO/OPPO sub-account chips), launch/stop/force-stop controls, and debug-gated deeplink/log panel.
-    - `ChannelAuthDialogs.kt` - QR login dialog, UC SMS + multi-account dialog, and debug-only channel config editor dialog.
+    - `BridgeScreen.kt` - Main screen scaffold with responsive breakpoints (`< 600dp` phone, `600–699dp` medium centered, `>= 700dp` compact two-row header + two-column Proxy Mode workspace) and `safeDrawingPadding()`, status banner, centered `StatusPill`s, and `代理模式` / `经典模式` tab switcher.
     - `AppIcons.kt` - Custom Compose `ImageVector` icons (no `material-icons-extended` dependency).
+    - `panel/` - Mode panels & cards:
+      - `ProxyEngineCard.kt` - Proxy Mode orchestrator (`twoColumn` layout) and `ProxyControlCard` (`代理与登录`, official Android/iOS selector, `记住账号`, `悬浮窗防冻结`, launch/stop/force-stop controls).
+      - `ProxyChannelPanel.kt` - `ProxyChannelsCard` (3-column channel grid) and `ChannelDetailBar` (collapsed-by-default expandable multi-account selector with per-account remove confirmation and VIVO/OPPO sub-account chips).
+      - `ProxyDebugCard.kt` - Debug-gated deeplink override and live proxy log card.
+      - `ClassicBridgeCard.kt` - Classic Mode `PrepareIosCard` and transport/compatibility toggle controls.
+    - `dialog/` - Width-capped modal dialogs:
+      - `MainDialogs.kt` - Modal dialog host (`MainModalDialogs`) and app update dialog.
+      - `ChannelAuthDialogs.kt` - Scrollable QR login dialog, UC SMS + multi-account dialog, and debug-only channel config editor dialog.
+      - `InstalledAppPickerDialog.kt` - Installed app picker dialog and `AsyncGameAppAvatar`.
     - `theme/` - Material 3 light/dark color schemes and typography.
-- `.github/workflows/release.yml` - Tag-triggered Release APK build and GitHub Release workflow.
+- `.github/workflows/release.yml` - Tag-triggered Release APK build and GitHub Release workflow (derives `APP_VERSION_NAME` from git tag, lets Gradle derive monotonic semver `versionCode`, and extracts matching release notes from `CHANGELOG.md`).
 
 ## Architecture & Security Invariants
 
@@ -60,6 +74,7 @@ Guidelines for AI coding agents working on `netease-ios`.
    - Keep both `netease_mpay_bridge.xml` and `netease_channel_creds.xml` excluded in `res/xml/backup_rules.xml` and `res/xml/data_extraction_rules.xml`.
    - Do NOT set `FLAG_SECURE` on `MainActivity` (screen capture/recording must remain allowed, and the UI displays no credentials).
    - Never embed `log_key` secrets in `assets/channel_catalog.json`.
+   - **Multi-account storage & backward compatibility**: Keep `ChannelStore.loadBucket` migrating legacy `cred_<gameKey>_<channel>` entries atomically into `accts_<gameKey>_<channel>` without data loss, and keep providers using `loadCredJsonForAccount` during login so new accounts never inherit another account's `udid` or refresh tokens.
    - **Classic Mode seed token strategy**: Default seed `"token"` MUST remain `""` (`nonEmptyToken = false`) so games like Sky and Identity V pass `!= null` in `LoginStore` while `TextUtils.isEmpty("")` blocks network validation locally (preventing server `1311` `LOGOUT_DEVICE` store wipes). Only send `"token": "0"` when the per-game `nonEmptyToken` toggle is enabled (e.g. Onmyoji `2.8.94+`). Always zero byte buffers (`bytes.fill(0)`, `request.body.fill(0)`) in `finally` blocks.
 
 2. **Loopback Servers & Lifecycle Hardening**
@@ -82,14 +97,15 @@ Guidelines for AI coding agents working on `netease-ios`.
 5. **UX & Implementation Guardrails**
    - **No debug UI in normal builds**: Manual channel config editing, deeplink overrides, and live proxy logs MUST stay gated behind `ProxyDebugFlags.ENABLE_DEBUG_SETTINGS` (`false` by default; toggled in source code only).
    - **No OEM battery-optimization jump button**: Do not add `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` or clickable OEM battery-whitelist jump buttons (OEM paths vary too much); keep battery guidance as a text reminder, alongside the optional standard-Android `SYSTEM_ALERT_WINDOW` floating overlay toggle (`悬浮窗防冻结`).
-   - **Clean user-facing copy**: Keep tab names short (`代理模式`, `经典模式`), official mode names simple (`安卓官服` 1st / default, `iOS 官服` 2nd), and avoid exposing internal protocol jargon in UI labels or `README.md`.
+   - **Clean user-facing copy & icon consistency**: Keep tab names short (`代理模式`, `经典模式`), official mode names simple (`安卓官服` 1st / default, `iOS 官服` 2nd), avoid status dots (prefer semantic icons), keep channel multi-account selectors collapsed by default, and avoid exposing internal protocol jargon in UI labels or `README.md`.
    - **Stale account popup warning (Classic Mode)**: Preserve the warning instructing users to close an already-open account-switcher popup via top-right `×` and reopen it before logging in.
-   - **Compose icon state**: In `AsyncGameAppAvatar`, keep `remember(packageName) { mutableStateOf(cachedIcon) }` + `LaunchedEffect(packageName, cachedIcon)`. Do not replace with `produceState`.
+   - **Compose icon state**: In `ui/dialog/InstalledAppPickerDialog.kt` (`AsyncGameAppAvatar`), keep `remember(packageName) { mutableStateOf(cachedIcon) }` + `LaunchedEffect(packageName, cachedIcon)`. Do not replace with `produceState`.
    - **HTTP header splitting**: In `bridge/HttpRequest.kt`, keep `.removeSuffix("\r\n\r\n").split("\r\n")`.
 
 ## Build & Repository Conventions
 
 - Build commands: `./gradlew assembleDebug` and `./gradlew assembleRelease` (uses JDK `25` per `gradle/gradle-daemon-jvm.properties`).
+- **Release version & changelog workflow**: Update `app.version` in `gradle.properties` and add the matching `## vX.Y.Z (YYYY-MM-DD)` section to `CHANGELOG.md`; running Gradle (`preBuild` / `:app:syncCatalogMetadata`) automatically derives monotonic `versionCode = major * 10000 + minor * 100 + patch` and syncs `version`, `updated_at`, and `changelog` into `app/src/main/assets/channel_catalog.json`. Never hardcode app versions in Kotlin source files.
 - Keep AGP 9.5 DSL conventions in `app/build.gradle.kts` (`compileSdk { version = release(37) }`, `optimization { enable = false }` on `release` to prevent R8 Compose/Coroutines stripping crashes, and optional `APP_VERSION_*` / `RELEASE_STORE_*` env vars for CI releases).
 - Keep dependencies minimal (`gradle/libs.versions.toml` only unless strictly necessary).
 - `README.md` should stay a user-facing usage tutorial only (no internal mechanism/protocol breakdown).

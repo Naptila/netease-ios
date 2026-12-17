@@ -47,4 +47,5 @@ internal data class ProxyRuntimeState(
     val running: Boolean = false,
     val port: Int = -1,
     val target: ActiveProxyTarget? = null,
+    val accountRevision: Long = 0L,
 )

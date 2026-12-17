@@ -81,7 +81,7 @@ internal object BilibiliChannelProvider {
         if (code == 0 && accessKey.isNotBlank() && uid.isNotBlank()) {
             pendingTickets.remove(gameKey)
             val nick = data.optString("uname").ifBlank { uid }
-            val prev = ChannelStore.loadCredJson(context, gameKey, ChannelType.BILIBILI)
+            val prev = ChannelStore.loadCredJsonForAccount(context, gameKey, ChannelType.BILIBILI, uid)
             val cred = JSONObject().apply {
                 put("uid", uid)
                 put("accessKey", accessKey)

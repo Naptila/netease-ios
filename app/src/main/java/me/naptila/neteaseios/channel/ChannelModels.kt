@@ -231,6 +231,15 @@ internal data class UcAccountChoice(
     val label: String,
 )
 
+internal data class ChannelSavedAccount(
+    val id: String,
+    val nick: String,
+    val uid: String = "",
+    val updatedAt: Long = 0L,
+    val subAccounts: List<ChannelSubAccount> = emptyList(),
+    val selectedSubId: String = "",
+)
+
 internal data class ChannelAccountSummary(
     val channel: ChannelType,
     val loggedIn: Boolean,
@@ -239,6 +248,8 @@ internal data class ChannelAccountSummary(
     val updatedAt: Long = 0L,
     val subAccounts: List<ChannelSubAccount> = emptyList(),
     val selectedSubId: String = "",
+    val activeAccountId: String = "",
+    val accounts: List<ChannelSavedAccount> = emptyList(),
 )
 
 internal data class QrStartResult(

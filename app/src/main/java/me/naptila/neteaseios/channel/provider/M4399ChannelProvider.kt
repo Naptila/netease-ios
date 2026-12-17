@@ -109,8 +109,8 @@ internal object M4399ChannelProvider {
             throw IllegalStateException("4399 回调换取凭据失败 (code=$code)")
         }
         val r = data!!.getJSONObject("result")
-        val prev = ChannelStore.loadCredJson(context, gameKey, ChannelType.M4399)
         val uid = r.optString("uid")
+        val prev = ChannelStore.loadCredJsonForAccount(context, gameKey, ChannelType.M4399, uid)
         val nick = r.optString("nick").ifBlank { r.optString("username") }.ifBlank { uid }
         val dev = ensureDevice(context, gameKey, config, uid)
         val cred = JSONObject().apply {
