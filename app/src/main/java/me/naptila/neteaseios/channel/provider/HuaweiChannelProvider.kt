@@ -174,8 +174,8 @@ internal object HuaweiChannelProvider {
         }
         val st = cred.optString("serviceToken")
         if (st.length < 20) return ""
-        val pkg = config.get("packageName")
-        val appId = config.get("appId")
+        val pkg = config.get("package_name")
+        val appId = config.get("app_id")
         val transformed = st.substring(0, 20) + ChannelHttp.sha256Hex("$st:$pkg")
         val url = "$OAUTH_HOST/oauth2/v3/silent_token?client_id=$appId&sdkVersion=61400300&ctrID=${ctrId()}"
         val body = ChannelHttp.encodeForm(
@@ -219,7 +219,7 @@ internal object HuaweiChannelProvider {
         for (attempt in 0 until 2) {
             val at = ensureGameAccessToken(config, cred, dev)
             if (at.isBlank()) return null
-            val appId = config.get("appId")
+            val appId = config.get("app_id")
             val bodyParams = linkedMapOf(
                 "hmsSdkVersionCode" to "60100302",
                 "hmsSdkVersionName" to "6.1.0.302",
@@ -241,8 +241,8 @@ internal object HuaweiChannelProvider {
                 "androidVersion" to dev.optString("androidVersion", "12"),
                 "method" to "client.hms.gs.getGameAuthSign",
                 "appId" to appId,
-                "cpId" to config.get("cpId"),
-                "gamePackage" to config.get("packageName"),
+                "cpId" to config.get("cp_id"),
+                "gamePackage" to config.get("package_name"),
                 "idType" to "2",
                 "gamePopTime" to "0",
                 "extraBody" to "json=${JSONObject().put("appId", appId)}",

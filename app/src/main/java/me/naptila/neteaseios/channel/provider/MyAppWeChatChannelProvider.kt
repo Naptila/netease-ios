@@ -25,7 +25,7 @@ internal object MyAppWeChatChannelProvider {
     private fun ysdkSig(ts: String): String = ChannelHttp.md5Hex(ts + SIG_MAGIC)
 
     fun startQr(gameKey: String, config: ChannelConfig): QrStartResult {
-        val wxAppId = config.get("wxAppId")
+        val wxAppId = config.get("wx_app_id")
         val ts = System.currentTimeMillis().toString()
         val sig = ysdkSig(ts)
         val r1 = ChannelHttp.request(
@@ -96,13 +96,13 @@ internal object MyAppWeChatChannelProvider {
             }
         }
 
-        val wxAppId = config.get("wxAppId")
+        val wxAppId = config.get("wx_app_id")
         val r3 = ChannelHttp.request(
             "https://ysdk.qq.com/auth/wx_verify_code?" + ChannelHttp.encodeForm(
                 mapOf(
                     "channel" to "00000000",
                     "code" to wxCode,
-                    "offerid" to config.get("offerId"),
+                    "offerid" to config.get("offer_id"),
                     "platform" to "desktop_m_wechat",
                     "client_hope_switch" to "1",
                     "wx_appid" to wxAppId,
@@ -169,7 +169,7 @@ internal object MyAppWeChatChannelProvider {
                 val resp = ChannelHttp.request(
                     "https://api.weixin.qq.com/sns/oauth2/refresh_token?" + ChannelHttp.encodeForm(
                         mapOf(
-                            "appid" to config.get("wxAppId"),
+                            "appid" to config.get("wx_app_id"),
                             "grant_type" to "refresh_token",
                             "refresh_token" to rtk,
                         ),

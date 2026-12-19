@@ -1,15 +1,19 @@
 package me.naptila.neteaseios.ui.dialog
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import me.naptila.neteaseios.channel.AppUpdateOffer
 import me.naptila.neteaseios.channel.ChannelConfig
 import me.naptila.neteaseios.channel.ChannelType
@@ -47,6 +51,7 @@ internal fun MainModalDialogs(
     onConfigSaved: (ChannelType) -> Unit,
     onDismissUpdateOffer: () -> Unit,
     onOpenUpdateRelease: (AppUpdateOffer) -> Unit,
+    onOpenUpdateMirror: (AppUpdateOffer) -> Unit,
 ) {
     qrDialog?.let { dlg ->
         QrChannelLoginDialog(
@@ -80,8 +85,14 @@ internal fun MainModalDialogs(
 
     appUpdateOffer?.let { offer ->
         AlertDialog(
-            onDismissRequest = onDismissUpdateOffer,
-            title = { Text("发现新版本") },
+            onDismissRequest = {
+                if (!offer.forceUpdate) onDismissUpdateOffer()
+            },
+            properties = DialogProperties(
+                dismissOnBackPress = !offer.forceUpdate,
+                dismissOnClickOutside = !offer.forceUpdate,
+            ),
+            title = { Text(if (offer.forceUpdate) "需要更新版本" else "发现新版本") },
             text = {
                 val currentLabel = GameChannelCatalog.formatVersionLabel(offer.currentVersion)
                 val latestLabel = GameChannelCatalog.formatVersionLabel(offer.latestVersion)
@@ -90,23 +101,36 @@ internal fun MainModalDialogs(
                     append("最新版本：$latestLabel")
                     if (offer.changelog.isNotBlank()) {
                         append("\n\n更新内容：\n${offer.changelog}")
+                    } else if (offer.forceUpdate) {
+                        append("\n\n当前版本已不再兼容最新渠道配置，请更新后再继续使用。")
                     }
                 }
                 Text(
                     text = details,
                     modifier = Modifier
-                        .heightIn(max = 260.dp)
+                        .heightIn(max = 280.dp)
                         .verticalScroll(rememberScrollState()),
                 )
             },
-            dismissButton = {
-                TextButton(onClick = onDismissUpdateOffer) {
-                    Text("稍后再说")
+            dismissButton = if (offer.forceUpdate) {
+                null
+            } else {
+                {
+                    TextButton(onClick = onDismissUpdateOffer) {
+                        Text("稍后再说")
+                    }
                 }
             },
             confirmButton = {
-                Button(onClick = { onOpenUpdateRelease(offer) }) {
-                    Text("前往 GitHub")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (offer.mirrorUrl.isNotBlank()) {
+                        FilledTonalButton(onClick = { onOpenUpdateMirror(offer) }) {
+                            Text("镜像下载")
+                        }
+                    }
+                    Button(onClick = { onOpenUpdateRelease(offer) }) {
+                        Text("前往 GitHub")
+                    }
                 }
             },
         )

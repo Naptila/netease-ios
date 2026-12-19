@@ -110,20 +110,20 @@ internal data class ChannelConfig(
     fun getInt(key: String, default: Int = 0): Int = params[key]?.toIntOrNull() ?: default
 
     fun isConfigured(): Boolean = when (channel) {
-        ChannelType.M4399 -> get("gameKey").isNotBlank() && get("bid").isNotBlank()
-        ChannelType.BILIBILI -> get("biliGameId").isNotBlank() && get("appKey").isNotBlank()
-        ChannelType.HUAWEI -> get("appId").isNotBlank() && get("cpId").isNotBlank() && get("packageName").isNotBlank()
-        ChannelType.HONOR -> get("appId").isNotBlank() && get("cpId").isNotBlank() && get("packageName").isNotBlank()
-        ChannelType.VIVO -> get("gamePackage").isNotBlank()
-        ChannelType.OPPO -> get("packageName").isNotBlank()
-        ChannelType.MYAPP -> get("wxAppId").isNotBlank() && get("offerId").isNotBlank()
-        ChannelType.MYAPP_QQ -> get("offerId").isNotBlank()
-        ChannelType.UC -> getInt("ucGameId") > 0
+        ChannelType.M4399 -> get("game_key").isNotBlank() && get("package_name").isNotBlank()
+        ChannelType.BILIBILI -> get("bili_game_id").isNotBlank() && get("app_key").isNotBlank()
+        ChannelType.HUAWEI -> get("app_id").isNotBlank() && get("cp_id").isNotBlank() && get("package_name").isNotBlank()
+        ChannelType.HONOR -> get("app_id").isNotBlank() && get("cp_id").isNotBlank() && get("package_name").isNotBlank()
+        ChannelType.VIVO -> get("package_name").isNotBlank()
+        ChannelType.OPPO -> get("package_name").isNotBlank()
+        ChannelType.MYAPP -> get("wx_app_id").isNotBlank() && get("offer_id").isNotBlank()
+        ChannelType.MYAPP_QQ -> get("offer_id").isNotBlank()
+        ChannelType.UC -> getInt("uc_game_id") > 0
     }
 
     fun toJson(): JSONObject {
         val obj = JSONObject()
-        obj.put("sdkVersion", sdkVersion)
+        obj.put("sdk_version", sdkVersion)
         for ((k, v) in params) {
             obj.put(k, v)
         }
@@ -131,52 +131,73 @@ internal data class ChannelConfig(
     }
 
     companion object {
+        private val LEGACY_KEY_MAP = mapOf(
+            "sdkVersion" to "sdk_version",
+            "gameKey" to "game_key",
+            "gameVersion" to "game_version",
+            "gameVersionCode" to "game_version_code",
+            "bid" to "package_name",
+            "biliGameId" to "bili_game_id",
+            "appKey" to "app_key",
+            "appId" to "app_id",
+            "cpId" to "cp_id",
+            "packageName" to "package_name",
+            "gamePackage" to "package_name",
+            "wxAppId" to "wx_app_id",
+            "offerId" to "offer_id",
+            "ucGameId" to "uc_game_id",
+            "versionCode" to "version_code",
+            "versionName" to "version_name",
+        )
+
+        fun normalizeKey(key: String): String = LEGACY_KEY_MAP[key] ?: key
+
         fun editableKeysFor(channel: ChannelType): List<Pair<String, String>> = when (channel) {
             ChannelType.M4399 -> listOf(
-                "gameKey" to "Game Key (如 114816)",
-                "bid" to "渠道包名 (如 com.netease.sky.m4399)",
-                "sdkVersion" to "SDK 版本 (默认 3.16.0)",
+                "game_key" to "Game Key (如 114816)",
+                "package_name" to "渠道包名 (如 com.netease.sky.m4399)",
+                "sdk_version" to "SDK 版本 (默认 3.16.0)",
             )
             ChannelType.BILIBILI -> listOf(
-                "biliGameId" to "B站 Game ID (如 833)",
-                "appKey" to "App Key",
-                "sdkVersion" to "SDK 版本 (默认 5.9.6)",
+                "bili_game_id" to "B站 Game ID (如 833)",
+                "app_key" to "App Key",
+                "sdk_version" to "SDK 版本 (默认 5.9.6)",
             )
             ChannelType.HUAWEI -> listOf(
-                "appId" to "华为 App ID",
-                "cpId" to "华为 CP ID",
-                "packageName" to "渠道包名 (如 com.netease.sky.huawei)",
-                "sdkVersion" to "SDK 版本 (默认 6.1.0.301)",
+                "app_id" to "华为 App ID",
+                "cp_id" to "华为 CP ID",
+                "package_name" to "渠道包名 (如 com.netease.sky.huawei)",
+                "sdk_version" to "SDK 版本 (默认 6.1.0.301)",
             )
             ChannelType.HONOR -> listOf(
-                "appId" to "荣耀 App ID",
-                "cpId" to "荣耀 CP ID",
-                "packageName" to "渠道包名 (如 com.netease.sky.honor)",
-                "sdkVersion" to "SDK 版本 (默认 2.0.17.301)",
+                "app_id" to "荣耀 App ID",
+                "cp_id" to "荣耀 CP ID",
+                "package_name" to "渠道包名 (如 com.netease.sky.honor)",
+                "sdk_version" to "SDK 版本 (默认 2.0.17.301)",
             )
             ChannelType.VIVO -> listOf(
-                "gamePackage" to "VIVO 渠道包名 (如 com.netease.sky.vivo)",
-                "sdkVersion" to "SDK 版本 (默认 4.7.2.0)",
+                "package_name" to "VIVO 渠道包名 (如 com.netease.sky.vivo)",
+                "sdk_version" to "SDK 版本 (默认 4.7.2.0)",
             )
             ChannelType.OPPO -> listOf(
-                "packageName" to "OPPO 渠道包名 (如 com.netease.sky.nearme.gamecenter)",
-                "sdkVersion" to "SDK 版本 (默认 6070105)",
+                "package_name" to "OPPO 渠道包名 (如 com.netease.sky.nearme.gamecenter)",
+                "sdk_version" to "SDK 版本 (默认 6070105)",
             )
             ChannelType.MYAPP -> listOf(
-                "wxAppId" to "微信 AppID (wx...)",
-                "offerId" to "应用宝 Offer ID",
-                "sdkVersion" to "SDK 版本 (默认 2.2.2)",
+                "wx_app_id" to "微信 AppID (wx...)",
+                "offer_id" to "应用宝 Offer ID",
+                "sdk_version" to "SDK 版本 (默认 2.2.2)",
             )
             ChannelType.MYAPP_QQ -> listOf(
-                "offerId" to "QQ AppID / Offer ID",
-                "wxAppId" to "微信 AppID (可选)",
-                "sdkVersion" to "SDK 版本 (默认 2.2.2)",
+                "offer_id" to "QQ AppID / Offer ID",
+                "wx_app_id" to "微信 AppID (可选)",
+                "sdk_version" to "SDK 版本 (默认 2.2.2)",
             )
             ChannelType.UC -> listOf(
-                "ucGameId" to "九游 Game ID (数字)",
-                "versionCode" to "渠道 Version Code",
-                "versionName" to "渠道 Version Name",
-                "sdkVersion" to "SDK 版本 (默认 9.7.12.0)",
+                "uc_game_id" to "九游 Game ID (数字)",
+                "version_code" to "渠道 Version Code",
+                "version_name" to "渠道 Version Name",
+                "sdk_version" to "SDK 版本 (默认 9.7.12.0)",
             )
         }
 
@@ -193,16 +214,21 @@ internal data class ChannelConfig(
 
         fun fromJson(channel: ChannelType, obj: JSONObject, isCustom: Boolean): ChannelConfig {
             val map = LinkedHashMap<String, String>()
+            var sdkVer = ""
             val iter = obj.keys()
             while (iter.hasNext()) {
-                val key = iter.next()
-                if (key == "sdkVersion") continue
-                val value = obj.opt(key)
-                if (value != null && value != JSONObject.NULL) {
-                    map[key] = value.toString()
+                val rawKey = iter.next()
+                val key = normalizeKey(rawKey)
+                val value = obj.opt(rawKey)
+                if (value == null || value == JSONObject.NULL) continue
+                val str = value.toString()
+                if (key == "sdk_version") {
+                    if (str.isNotBlank()) sdkVer = str
+                } else {
+                    map[key] = str
                 }
             }
-            val sdkVer = obj.optString("sdkVersion", "").ifBlank { defaultSdkVersion(channel) }
+            if (sdkVer.isBlank()) sdkVer = defaultSdkVersion(channel)
             return ChannelConfig(channel = channel, sdkVersion = sdkVer, params = map, isCustom = isCustom)
         }
     }

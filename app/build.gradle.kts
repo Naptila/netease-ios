@@ -43,6 +43,7 @@ abstract class SyncCatalogMetadataTask : DefaultTask() {
         val original = updated
 
         updated = replaceJsonStringField(updated, "version", version)
+        updated = replaceJsonStringField(updated, "mirror_url", "https://dl.naptila.cc/netease-ios-v$version.apk")
 
         val clFile = changelogFile.get().asFile
         if (clFile.isFile) {

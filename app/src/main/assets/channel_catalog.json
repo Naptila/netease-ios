@@ -1,15 +1,17 @@
 {
-  "version": "2.0.6",
-  "config_version": 3,
+  "version": "2.1.0",
+  "min_app_version": "2.1.0",
+  "config_version": 4,
   "updated_at": "2026-12-19",
-  "changelog": "- 新增分游戏扫码参数配置支持，单独适配《阴阳师》扫码登录参数（不影响其他网易游戏）",
+  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.1.0.apk",
+  "changelog": "- 【强制更新】渠道配置文件字段已全面统一为下划线命名（snake_case），旧版客户端将无法正常读取最新云端渠道配置，请尽快更新至此版本\n- 更新弹窗新增「镜像下载」直达按钮与最低兼容版本强制更新检测\n- 新增《实况足球》华为、九游渠道服配置及扫码登录参数适配\n- 下载地址：\n  GitHub：https://github.com/Naptila/netease-ios/releases/latest\n  镜像站：https://dl.naptila.cc/netease-ios-v2.1.0.apk",
   "games": {
     "ba2": {
       "package": "com.netease.ms",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.ms.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.ms.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -17,34 +19,34 @@
       "package": "com.netease.stzb",
       "channels": {
         "huawei": {
-          "appId": "10296352",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.stzb.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "10296352",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.stzb.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.stzb.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.stzb.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "4399com": {
-          "gameKey": "114816",
-          "bid": "com.netease.stzb.m4399",
-          "sdkVersion": "3.12.2"
+          "game_key": "114816",
+          "package_name": "com.netease.stzb.m4399",
+          "sdk_version": "3.12.2"
         },
         "myapp": {
-          "wxAppId": "wxc683ec8b0a09da63",
-          "offerId": "1104833445",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wxc683ec8b0a09da63",
+          "offer_id": "1104833445",
+          "sdk_version": "2.2.2"
         },
         "honor_sdk": {
-          "appId": "104451108",
-          "cpId": "109999802650",
-          "packageName": "com.netease.stzb.honor",
-          "sdkVersion": "2.0.17.301"
+          "app_id": "104451108",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.stzb.honor",
+          "sdk_version": "2.0.17.301"
         },
         "oppo": {
-          "packageName": "com.netease.stzb.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.stzb.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -52,14 +54,14 @@
       "package": "com.netease.cfxf",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.cfxf.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.cfxf.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "appId": "104452480",
-          "cpId": "109999802650",
-          "packageName": "com.netease.cfxf.honor",
-          "sdkVersion": "2.0.15.301"
+          "app_id": "104452480",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.cfxf.honor",
+          "sdk_version": "2.0.15.301"
         }
       }
     },
@@ -67,8 +69,8 @@
       "package": "com.netease.yokaikoya",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.yokaikoya.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.yokaikoya.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -76,29 +78,29 @@
       "package": "com.netease.dfjs",
       "channels": {
         "huawei": {
-          "appId": "104312511",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.dfjs.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "104312511",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.dfjs.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "4399com": {
-          "gameKey": "114816",
-          "bid": "com.netease.dfjs.m4399",
-          "sdkVersion": "3.12.2"
+          "game_key": "114816",
+          "package_name": "com.netease.dfjs.m4399",
+          "sdk_version": "3.12.2"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.dfjs.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.dfjs.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "appId": "104450946",
-          "cpId": "109999802650",
-          "packageName": "com.netease.dfjs.honor",
-          "sdkVersion": "2.0.14.301"
+          "app_id": "104450946",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.dfjs.honor",
+          "sdk_version": "2.0.14.301"
         },
         "oppo": {
-          "packageName": "com.netease.dfjs.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.dfjs.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -106,8 +108,8 @@
       "package": "com.netease.bqsd",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.bqsd.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.bqsd.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -115,17 +117,17 @@
       "package": "com.netease.sjzw",
       "channels": {
         "bilibili_sdk": {
-          "biliGameId": "9993",
-          "appKey": "h9Ejat5tFh81cq8",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "9993",
+          "app_key": "h9Ejat5tFh81cq8",
+          "sdk_version": "5.9.6"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.sjzw.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.sjzw.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "oppo": {
-          "packageName": "com.netease.sjzw.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.sjzw.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -133,14 +135,14 @@
       "package": "com.netease.dhxy",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.dhxy.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.dhxy.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "appId": "104451277",
-          "cpId": "109999802650",
-          "packageName": "com.netease.dhxy.honor",
-          "sdkVersion": "2.0.17.301"
+          "app_id": "104451277",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.dhxy.honor",
+          "sdk_version": "2.0.17.301"
         }
       }
     },
@@ -148,14 +150,14 @@
       "package": "com.netease.my",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.my.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.my.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "appId": "104451018",
-          "cpId": "109999802650",
-          "packageName": "com.netease.my.honor",
-          "sdkVersion": "2.0.17.301"
+          "app_id": "104451018",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.my.honor",
+          "sdk_version": "2.0.17.301"
         }
       }
     },
@@ -168,39 +170,39 @@
       },
       "channels": {
         "huawei": {
-          "appId": "10531189",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.onmyoji.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "10531189",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.onmyoji.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "myapp": {
-          "wxAppId": "wx29b9e58996008b84",
-          "offerId": "1105545164",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wx29b9e58996008b84",
+          "offer_id": "1105545164",
+          "sdk_version": "2.2.2"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.onmyoji.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.onmyoji.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "4399com": {
-          "gameKey": "114816",
-          "bid": "com.netease.onmyoji.m4399",
-          "sdkVersion": "3.12.2"
+          "game_key": "114816",
+          "package_name": "com.netease.onmyoji.m4399",
+          "sdk_version": "3.12.2"
         },
         "bilibili_sdk": {
-          "biliGameId": "166",
-          "appKey": "8dd76735d22d4191b4eefdc3152f79ac",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "166",
+          "app_key": "8dd76735d22d4191b4eefdc3152f79ac",
+          "sdk_version": "5.9.6"
         },
         "honor_sdk": {
-          "appId": "104451104",
-          "cpId": "109999802650",
-          "packageName": "com.netease.onmyoji.honor",
-          "sdkVersion": "2.0.14.301"
+          "app_id": "104451104",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.onmyoji.honor",
+          "sdk_version": "2.0.14.301"
         },
         "oppo": {
-          "packageName": "com.netease.onmyoji.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.onmyoji.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -208,8 +210,8 @@
       "package": "com.netease.ldxy",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.ldxy.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.ldxy.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -217,8 +219,8 @@
       "package": "com.netease.dhhzl",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.dhhzl.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.dhhzl.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -226,8 +228,8 @@
       "package": "com.netease.dtws",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.dtws.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.dtws.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -235,8 +237,8 @@
       "package": "com.netease.tx",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.tx.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.tx.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -244,23 +246,23 @@
       "package": "com.netease.qrzd",
       "channels": {
         "bilibili_sdk": {
-          "biliGameId": "232",
-          "appKey": "h9Ejat5tFh81cq8",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "232",
+          "app_key": "h9Ejat5tFh81cq8",
+          "sdk_version": "5.9.6"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.qrzd.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.qrzd.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "huawei": {
-          "appId": "100019579",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.qrzd.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "100019579",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.qrzd.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "oppo": {
-          "packageName": "com.netease.qrzd.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.qrzd.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -268,8 +270,8 @@
       "package": "com.netease.zmq",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.zmq.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.zmq.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -277,34 +279,34 @@
       "package": "com.netease.mrzh",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.mrzh.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.mrzh.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "huawei": {
-          "appId": "100245697",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.mrzh.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "100245697",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.mrzh.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "myapp": {
-          "wxAppId": "wx0e002353baf972cb",
-          "offerId": "1106958946",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wx0e002353baf972cb",
+          "offer_id": "1106958946",
+          "sdk_version": "2.2.2"
         },
         "4399com": {
-          "gameKey": "114816",
-          "bid": "com.netease.mrzh.m4399",
-          "sdkVersion": "3.14.4"
+          "game_key": "114816",
+          "package_name": "com.netease.mrzh.m4399",
+          "sdk_version": "3.14.4"
         },
         "honor_sdk": {
-          "appId": "104451293",
-          "cpId": "109999802650",
-          "packageName": "com.netease.mrzh.honor",
-          "sdkVersion": "2.0.15.301"
+          "app_id": "104451293",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.mrzh.honor",
+          "sdk_version": "2.0.15.301"
         },
         "oppo": {
-          "packageName": "com.netease.mrzh.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.mrzh.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -312,34 +314,34 @@
       "package": "com.netease.g67",
       "channels": {
         "bilibili_sdk": {
-          "biliGameId": "1640",
-          "appKey": "h9Ejat5tFh81cq8",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "1640",
+          "app_key": "h9Ejat5tFh81cq8",
+          "sdk_version": "5.9.6"
         },
         "myapp": {
-          "wxAppId": "wx0fbefe423ec05da7",
-          "offerId": "1112097427",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wx0fbefe423ec05da7",
+          "offer_id": "1112097427",
+          "sdk_version": "2.2.2"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.g67.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.g67.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "huawei": {
-          "appId": "100481139",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.g67.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "100481139",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.g67.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "honor_sdk": {
-          "appId": "104452139",
-          "cpId": "109999802650",
-          "packageName": "com.netease.g67.honor",
-          "sdkVersion": "2.0.15.301"
+          "app_id": "104452139",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.g67.honor",
+          "sdk_version": "2.0.15.301"
         },
         "oppo": {
-          "packageName": "com.netease.g67.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.g67.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -347,33 +349,33 @@
       "package": "com.netease.moba",
       "channels": {
         "bilibili_sdk": {
-          "biliGameId": "321",
-          "appKey": "h9Ejat5tFh81cq8",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "321",
+          "app_key": "h9Ejat5tFh81cq8",
+          "sdk_version": "5.9.6"
         },
         "4399com": {
-          "gameKey": "114816",
-          "bid": "com.netease.moba.m4399",
-          "sdkVersion": "3.12.2"
+          "game_key": "114816",
+          "package_name": "com.netease.moba.m4399",
+          "sdk_version": "3.12.2"
         },
         "myapp": {
-          "wxAppId": "wxa7e372b1c9bb6cbb",
-          "offerId": "1106561332",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wxa7e372b1c9bb6cbb",
+          "offer_id": "1106561332",
+          "sdk_version": "2.2.2"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.moba.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.moba.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "huawei": {
-          "appId": "100116503",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.moba.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "100116503",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.moba.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "oppo": {
-          "packageName": "com.netease.moba.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.moba.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -381,14 +383,14 @@
       "package": "com.netease.hyxd",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.hyxd.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.hyxd.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "appId": "104455726",
-          "cpId": "109999802650",
-          "packageName": "com.netease.hyxd.honor",
-          "sdkVersion": "2.0.17.301"
+          "app_id": "104455726",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.hyxd.honor",
+          "sdk_version": "2.0.17.301"
         }
       }
     },
@@ -396,12 +398,12 @@
       "package": "com.netease.EVE",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.EVE.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.EVE.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "oppo": {
-          "packageName": "com.netease.EVE.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.EVE.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -409,28 +411,28 @@
       "package": "com.netease.lglr",
       "channels": {
         "bilibili_sdk": {
-          "biliGameId": "6217",
-          "appKey": "h9Ejat5tFh81cq8",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "6217",
+          "app_key": "h9Ejat5tFh81cq8",
+          "sdk_version": "5.9.6"
         },
         "4399com": {
-          "gameKey": "114816",
-          "bid": "com.netease.lglr.m4399",
-          "sdkVersion": "3.18.0"
+          "game_key": "114816",
+          "package_name": "com.netease.lglr.m4399",
+          "sdk_version": "3.18.0"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.lglr.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.lglr.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "appId": "104451334",
-          "cpId": "109999802650",
-          "packageName": "com.netease.lglr.honor",
-          "sdkVersion": "2.0.17.301"
+          "app_id": "104451334",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.lglr.honor",
+          "sdk_version": "2.0.17.301"
         },
         "oppo": {
-          "packageName": "com.netease.lglr.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.lglr.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -438,34 +440,34 @@
       "package": "com.netease.harrypotter",
       "channels": {
         "bilibili_sdk": {
-          "biliGameId": "2707",
-          "appKey": "h9Ejat5tFh81cq8",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "2707",
+          "app_key": "h9Ejat5tFh81cq8",
+          "sdk_version": "5.9.6"
         },
         "myapp": {
-          "wxAppId": "wx6e319e486f89d163",
-          "offerId": "1111980517",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wx6e319e486f89d163",
+          "offer_id": "1111980517",
+          "sdk_version": "2.2.2"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.harrypotter.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.harrypotter.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "huawei": {
-          "appId": "101210021",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.harrypotter.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "101210021",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.harrypotter.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "honor_sdk": {
-          "appId": "104451086",
-          "cpId": "109999802650",
-          "packageName": "com.netease.harrypotter.honor",
-          "sdkVersion": "2.0.14.301"
+          "app_id": "104451086",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.harrypotter.honor",
+          "sdk_version": "2.0.14.301"
         },
         "oppo": {
-          "packageName": "com.netease.harrypotter.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.harrypotter.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -473,8 +475,8 @@
       "package": "com.netease.yysbwp",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.yysbwp.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.yysbwp.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -482,23 +484,23 @@
       "package": "com.netease.skzdhlr",
       "channels": {
         "bilibili_sdk": {
-          "biliGameId": "2525",
-          "appKey": "h9Ejat5tFh81cq8",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "2525",
+          "app_key": "h9Ejat5tFh81cq8",
+          "sdk_version": "5.9.6"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.skzdhlr.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.skzdhlr.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "huawei": {
-          "appId": "101037003",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.skzdhlr.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "101037003",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.skzdhlr.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "oppo": {
-          "packageName": "com.netease.skzdhlr.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.skzdhlr.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -509,36 +511,36 @@
       ],
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.tom.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.tom.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "appId": "104444998",
-          "cpId": "109999802650",
-          "packageName": "com.netease.tom.honor",
-          "sdkVersion": "2.0.17.301"
+          "app_id": "104444998",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.tom.honor",
+          "sdk_version": "2.0.17.301"
         },
         "oppo": {
-          "packageName": "com.netease.tom.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.tom.nearme.gamecenter",
+          "sdk_version": "6070105"
         },
         "myapp": {
-          "wxAppId": "wxe14f4bfe83f15c70",
-          "offerId": "1106777383",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wxe14f4bfe83f15c70",
+          "offer_id": "1106777383",
+          "sdk_version": "2.2.2"
         },
         "uc_platform": {
-          "ucGameId": 925730,
-          "versionCode": 307,
-          "versionName": "7.55.0",
-          "sdkVersion": "9.8.12.0"
+          "uc_game_id": 925730,
+          "version_code": 307,
+          "version_name": "7.55.0",
+          "sdk_version": "9.8.12.0"
         },
         "4399com": {
-          "gameKey": "116891",
-          "bid": "com.netease.tom.m4399",
-          "sdkVersion": "3.18.0",
-          "gameVersion": "7.55.0",
-          "gameVersionCode": 307
+          "game_key": "116891",
+          "package_name": "com.netease.tom.m4399",
+          "sdk_version": "3.18.0",
+          "game_version": "7.55.0",
+          "game_version_code": 307
         }
       }
     },
@@ -546,8 +548,8 @@
       "package": "com.netease.soulofhunter",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.soulofhunter.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.soulofhunter.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -555,34 +557,34 @@
       "package": "com.netease.wyclx",
       "channels": {
         "huawei": {
-          "appId": "100112247",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.wyclx.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "100112247",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.wyclx.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.wyclx.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.wyclx.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "myapp": {
-          "wxAppId": "wxffce2402edcefa12",
-          "offerId": "1106561880",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wxffce2402edcefa12",
+          "offer_id": "1106561880",
+          "sdk_version": "2.2.2"
         },
         "4399com": {
-          "gameKey": "114816",
-          "bid": "com.netease.wyclx.m4399",
-          "sdkVersion": "3.12.2"
+          "game_key": "114816",
+          "package_name": "com.netease.wyclx.m4399",
+          "sdk_version": "3.12.2"
         },
         "honor_sdk": {
-          "appId": "104451328",
-          "cpId": "109999802650",
-          "packageName": "com.netease.wyclx.honor",
-          "sdkVersion": "2.0.14.301"
+          "app_id": "104451328",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.wyclx.honor",
+          "sdk_version": "2.0.14.301"
         },
         "oppo": {
-          "packageName": "com.netease.wyclx.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.wyclx.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -590,45 +592,45 @@
       "package": "com.netease.dwrg",
       "channels": {
         "myapp": {
-          "wxAppId": "wxc88a4fdf253cb98c",
-          "offerId": "1106682786",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wxc88a4fdf253cb98c",
+          "offer_id": "1106682786",
+          "sdk_version": "2.2.2"
         },
         "huawei": {
-          "appId": "100129243",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.dwrg.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "100129243",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.dwrg.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "honor_sdk": {
-          "appId": "104450525",
-          "cpId": "109999802650",
-          "packageName": "com.netease.dwrg.honor",
-          "sdkVersion": "2.0.14.301"
+          "app_id": "104450525",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.dwrg.honor",
+          "sdk_version": "2.0.14.301"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.dwrg5.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.dwrg5.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "bilibili_sdk": {
-          "biliGameId": "301",
-          "appKey": "h9Ejat5tFh81cq8",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "301",
+          "app_key": "h9Ejat5tFh81cq8",
+          "sdk_version": "5.9.6"
         },
         "uc_platform": {
-          "ucGameId": 800051,
-          "versionCode": 262401653,
-          "versionName": "2026.0828.1653",
-          "sdkVersion": "9.7.10.0"
+          "uc_game_id": 800051,
+          "version_code": 262401653,
+          "version_name": "2026.0828.1653",
+          "sdk_version": "9.7.10.0"
         },
         "4399com": {
-          "gameKey": "114816",
-          "bid": "com.netease.dwrg.m4399",
-          "sdkVersion": "3.16.0"
+          "game_key": "114816",
+          "package_name": "com.netease.dwrg.m4399",
+          "sdk_version": "3.16.0"
         },
         "oppo": {
-          "packageName": "com.netease.dwrg.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.dwrg.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -636,39 +638,39 @@
       "package": "com.netease.aceracer",
       "channels": {
         "bilibili_sdk": {
-          "biliGameId": "4658",
-          "appKey": "h9Ejat5tFh81cq8",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "4658",
+          "app_key": "h9Ejat5tFh81cq8",
+          "sdk_version": "5.9.6"
         },
         "4399com": {
-          "gameKey": "114816",
-          "bid": "com.netease.aceracer.m4399",
-          "sdkVersion": "3.14.4"
+          "game_key": "114816",
+          "package_name": "com.netease.aceracer.m4399",
+          "sdk_version": "3.14.4"
         },
         "myapp": {
-          "wxAppId": "wxbc4f709620735d51",
-          "offerId": "1111869422",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wxbc4f709620735d51",
+          "offer_id": "1111869422",
+          "sdk_version": "2.2.2"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.aceracer.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.aceracer.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "huawei": {
-          "appId": "102169831",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.aceracer.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "102169831",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.aceracer.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "honor_sdk": {
-          "appId": "104463809",
-          "cpId": "109999802650",
-          "packageName": "com.netease.aceracer.honor",
-          "sdkVersion": "2.0.11.302"
+          "app_id": "104463809",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.aceracer.honor",
+          "sdk_version": "2.0.11.302"
         },
         "oppo": {
-          "packageName": "com.netease.aceracer.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.aceracer.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -676,24 +678,24 @@
       "package": "com.netease.yyslscn",
       "channels": {
         "bilibili_sdk": {
-          "biliGameId": "8807",
-          "appKey": "h9Ejat5tFh81cq8",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "8807",
+          "app_key": "h9Ejat5tFh81cq8",
+          "sdk_version": "5.9.6"
         },
         "myapp": {
-          "wxAppId": "wx3071dd77d64cea34",
-          "offerId": "1112396166",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wx3071dd77d64cea34",
+          "offer_id": "1112396166",
+          "sdk_version": "2.2.2"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.yyslscn.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.yyslscn.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "huawei": {
-          "appId": "111182777",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.yyslscn.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "111182777",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.yyslscn.huawei",
+          "sdk_version": "6.1.0.301"
         }
       }
     },
@@ -701,8 +703,8 @@
       "package": "com.netease.qrsj",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.qrsj.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.qrsj.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -710,8 +712,8 @@
       "package": "com.netease.ywzh",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.ywzh.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.ywzh.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -719,39 +721,39 @@
       "package": "com.netease.yhtj",
       "channels": {
         "bilibili_sdk": {
-          "biliGameId": "6444",
-          "appKey": "h9Ejat5tFh81cq8",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "6444",
+          "app_key": "h9Ejat5tFh81cq8",
+          "sdk_version": "5.9.6"
         },
         "4399com": {
-          "gameKey": "114816",
-          "bid": "com.netease.yhtj.m4399",
-          "sdkVersion": "3.16.0"
+          "game_key": "114816",
+          "package_name": "com.netease.yhtj.m4399",
+          "sdk_version": "3.16.0"
         },
         "myapp": {
-          "wxAppId": "wx7683a69f52d22e3c",
-          "offerId": "1109835678",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wx7683a69f52d22e3c",
+          "offer_id": "1109835678",
+          "sdk_version": "2.2.2"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.yhtj.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.yhtj.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "huawei": {
-          "appId": "104684575",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.yhtj.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "104684575",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.yhtj.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "honor_sdk": {
-          "appId": "786759",
-          "cpId": "786760",
-          "packageName": "com.netease.yhtj.honor",
-          "sdkVersion": "2.0.14.301"
+          "app_id": "786759",
+          "cp_id": "786760",
+          "package_name": "com.netease.yhtj.honor",
+          "sdk_version": "2.0.14.301"
         },
         "oppo": {
-          "packageName": "com.netease.yhtj.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.yhtj.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -759,14 +761,14 @@
       "package": "com.netease.l10",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.l10.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.l10.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "appId": "104454500",
-          "cpId": "109999802650",
-          "packageName": "com.netease.l10.honor",
-          "sdkVersion": "2.0.17.301"
+          "app_id": "104454500",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.l10.honor",
+          "sdk_version": "2.0.17.301"
         }
       }
     },
@@ -774,8 +776,8 @@
       "package": "com.netease.nshhelper",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.nshhelper.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.nshhelper.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -783,29 +785,29 @@
       "package": "com.netease.l22",
       "channels": {
         "bilibili_sdk": {
-          "biliGameId": "6941",
-          "appKey": "h9Ejat5tFh81cq8",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "6941",
+          "app_key": "h9Ejat5tFh81cq8",
+          "sdk_version": "5.9.6"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.l22.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.l22.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "huawei": {
-          "appId": "107373487",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.l22.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "107373487",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.l22.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "honor_sdk": {
-          "appId": "721250",
-          "cpId": "721251",
-          "packageName": "com.netease.l22.honor",
-          "sdkVersion": "2.0.9.301"
+          "app_id": "721250",
+          "cp_id": "721251",
+          "package_name": "com.netease.l22.honor",
+          "sdk_version": "2.0.9.301"
         },
         "oppo": {
-          "packageName": "com.netease.l22.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.l22.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -813,8 +815,8 @@
       "package": "com.netease.idol2",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.idol2.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.idol2.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -822,10 +824,10 @@
       "package": "com.netease.allstar",
       "channels": {
         "honor_sdk": {
-          "appId": "104450516",
-          "cpId": "109999802650",
-          "packageName": "com.netease.allstar.honor",
-          "sdkVersion": "2.0.14.301"
+          "app_id": "104450516",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.allstar.honor",
+          "sdk_version": "2.0.14.301"
         }
       }
     },
@@ -833,14 +835,14 @@
       "package": "com.netease.nshm",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.nshm.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.nshm.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "appId": "104451179",
-          "cpId": "109999802650",
-          "packageName": "com.netease.nshm.honor",
-          "sdkVersion": "2.0.14.301"
+          "app_id": "104451179",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.nshm.honor",
+          "sdk_version": "2.0.14.301"
         }
       }
     },
@@ -848,12 +850,12 @@
       "package": "com.netease.mduel",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.mduel.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.mduel.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "oppo": {
-          "packageName": "com.netease.mduel.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.mduel.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -861,47 +863,47 @@
       "package": "com.netease.sky",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.sky.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.sky.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "huawei": {
-          "appId": "100685413",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.sky.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "100685413",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.sky.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "bilibili_sdk": {
-          "biliGameId": "833",
-          "appKey": "h9Ejat5tFh81cq8",
-          "sdkVersion": "5.9.6"
+          "bili_game_id": "833",
+          "app_key": "h9Ejat5tFh81cq8",
+          "sdk_version": "5.9.6"
         },
         "4399com": {
-          "gameKey": "114816",
-          "bid": "com.netease.sky.m4399",
-          "sdkVersion": "3.16.0",
-          "gameVersion": "0.14.0",
-          "gameVersionCode": 140
+          "game_key": "114816",
+          "package_name": "com.netease.sky.m4399",
+          "sdk_version": "3.16.0",
+          "game_version": "0.14.0",
+          "game_version_code": 140
         },
         "honor_sdk": {
-          "appId": "104450825",
-          "cpId": "109999802650",
-          "packageName": "com.netease.sky.honor",
-          "sdkVersion": "2.0.17.301"
+          "app_id": "104450825",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.sky.honor",
+          "sdk_version": "2.0.17.301"
         },
         "uc_platform": {
-          "ucGameId": 918836,
-          "versionCode": 412659,
-          "versionName": "0.16.5",
-          "sdkVersion": "9.7.12.0"
+          "uc_game_id": 918836,
+          "version_code": 412659,
+          "version_name": "0.16.5",
+          "sdk_version": "9.7.12.0"
         },
         "myapp": {
-          "wxAppId": "wx365db603f56bf4da",
-          "offerId": "1109425751",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wx365db603f56bf4da",
+          "offer_id": "1109425751",
+          "sdk_version": "2.2.2"
         },
         "oppo": {
-          "packageName": "com.netease.sky.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.sky.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     },
@@ -909,23 +911,40 @@
       "package": "com.netease.lrs",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.lrs.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.lrs.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
     "ma78": {
       "package": "com.netease.pes",
+      "qr_code_params": {
+        "cv": "a5.21.0",
+        "app_channel": "netease.mumumnqmacos_cps_dev",
+        "qrcode_channel_type": "3"
+      },
       "channels": {
+        "huawei": {
+          "app_id": "100190221",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.pes.huawei",
+          "sdk_version": "6.13.0.300"
+        },
         "nearme_vivo": {
-          "gamePackage": "com.netease.pes.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.pes.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "appId": "104451084",
-          "cpId": "109999802650",
-          "packageName": "com.netease.pes.honor",
-          "sdkVersion": "2.0.17.301"
+          "app_id": "104451084",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.pes.honor",
+          "sdk_version": "2.0.17.301"
+        },
+        "uc_platform": {
+          "uc_game_id": 546815,
+          "version_code": 311010002,
+          "version_name": "11.1.0",
+          "sdk_version": "9.7.12.0"
         }
       }
     },
@@ -933,14 +952,14 @@
       "package": "com.netease.wecc",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.wecc.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.wecc.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "appId": "104451782",
-          "cpId": "109999802650",
-          "packageName": "com.netease.wecc.honor",
-          "sdkVersion": "2.0.14.301"
+          "app_id": "104451782",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.wecc.honor",
+          "sdk_version": "2.0.14.301"
         }
       }
     },
@@ -948,8 +967,8 @@
       "package": "com.netease.pm02.nearme",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.pm02.nearme.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.pm02.nearme.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -957,8 +976,8 @@
       "package": "com.netease.pm03",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.pm03.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.pm03.vivo",
+          "sdk_version": "4.7.2.0"
         }
       }
     },
@@ -966,14 +985,14 @@
       "package": "com.netease.vlfcn",
       "channels": {
         "nearme_vivo": {
-          "gamePackage": "com.netease.vlfcn.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.vlfcn.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "appId": "104452479",
-          "cpId": "109999802650",
-          "packageName": "com.netease.vlfcn.honor",
-          "sdkVersion": "2.0.14.301"
+          "app_id": "104452479",
+          "cp_id": "109999802650",
+          "package_name": "com.netease.vlfcn.honor",
+          "sdk_version": "2.0.14.301"
         }
       }
     },
@@ -981,34 +1000,34 @@
       "package": "com.netease.party",
       "channels": {
         "huawei": {
-          "appId": "103596439",
-          "cpId": "900086000000106632",
-          "packageName": "com.netease.party.huawei",
-          "sdkVersion": "6.1.0.301"
+          "app_id": "103596439",
+          "cp_id": "900086000000106632",
+          "package_name": "com.netease.party.huawei",
+          "sdk_version": "6.1.0.301"
         },
         "myapp": {
-          "wxAppId": "wx7869269b36f12fb3",
-          "offerId": "1112051453",
-          "sdkVersion": "2.2.2"
+          "wx_app_id": "wx7869269b36f12fb3",
+          "offer_id": "1112051453",
+          "sdk_version": "2.2.2"
         },
         "4399com": {
-          "gameKey": "114816",
-          "bid": "com.netease.party.m4399",
-          "sdkVersion": "3.14.4"
+          "game_key": "114816",
+          "package_name": "com.netease.party.m4399",
+          "sdk_version": "3.14.4"
         },
         "nearme_vivo": {
-          "gamePackage": "com.netease.party.vivo",
-          "sdkVersion": "4.7.2.0"
+          "package_name": "com.netease.party.vivo",
+          "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "appId": "786809",
-          "cpId": "786810",
-          "packageName": "com.netease.party.honor",
-          "sdkVersion": "2.0.17.301"
+          "app_id": "786809",
+          "cp_id": "786810",
+          "package_name": "com.netease.party.honor",
+          "sdk_version": "2.0.17.301"
         },
         "oppo": {
-          "packageName": "com.netease.party.nearme.gamecenter",
-          "sdkVersion": "6070105"
+          "package_name": "com.netease.party.nearme.gamecenter",
+          "sdk_version": "6070105"
         }
       }
     }

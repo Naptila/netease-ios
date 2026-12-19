@@ -501,7 +501,7 @@ internal fun ChannelConfigEditorDialog(
             for ((k, _) in fields) {
                 put(
                     k,
-                    if (k == "sdkVersion") {
+                    if (k == "sdk_version") {
                         existing?.sdkVersion ?: ChannelConfig.defaultSdkVersion(channel)
                     } else {
                         existing?.get(k).orEmpty()
@@ -582,12 +582,12 @@ internal fun ChannelConfigEditorDialog(
                     }
                     Button(
                         onClick = {
-                            val sdkVer = values["sdkVersion"].orEmpty().ifBlank {
+                            val sdkVer = values["sdk_version"].orEmpty().ifBlank {
                                 ChannelConfig.defaultSdkVersion(channel)
                             }
                             val params = LinkedHashMap<String, String>()
                             for ((k, _) in fields) {
-                                if (k != "sdkVersion") {
+                                if (k != "sdk_version") {
                                     params[k] = values[k].orEmpty()
                                 }
                             }

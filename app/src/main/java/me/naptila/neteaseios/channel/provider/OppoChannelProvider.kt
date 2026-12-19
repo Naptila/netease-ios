@@ -631,7 +631,7 @@ internal object OppoChannelProvider {
         }
 
         val sdkVer = config.sdkVersion.toIntOrNull() ?: 6070105
-        val pkgName = config.get("packageName")
+        val pkgName = config.get("package_name")
         val secondaryToken = pickSecondaryToken(cred)
         var displayNick = loginResp.optString("ssoid")
 
@@ -679,7 +679,7 @@ internal object OppoChannelProvider {
     fun prepareSession(context: Context, gameKey: String, config: ChannelConfig): ChannelSession? {
         val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.OPPO) ?: return null
         val loginResp = cred.optJSONObject("loginResp") ?: return null
-        val pkgName = config.get("packageName")
+        val pkgName = config.get("package_name")
         if (pkgName.isBlank()) return null
 
         val sdkVer = config.sdkVersion.toIntOrNull() ?: 6070105

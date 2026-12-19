@@ -93,7 +93,7 @@ internal object VivoChannelProvider {
             initialCookies
         }
 
-        val gamePackage = config.get("gamePackage")
+        val gamePackage = config.get("package_name")
         val (data, cookiesAfterGet) = fetchSubAccounts(gamePackage, cookies)
         cookies = cookiesAfterGet
         if (data == null) {
@@ -154,7 +154,7 @@ internal object VivoChannelProvider {
     ): Boolean {
         val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.VIVO) ?: return false
         val cookies = ChannelHttp.jsonToCookies(cred.optJSONObject("cookies"))
-        val (openToken, merged) = useSubAccount(config.get("gamePackage"), cookies, subOpenId)
+        val (openToken, merged) = useSubAccount(config.get("package_name"), cookies, subOpenId)
         if (openToken.isBlank()) return false
 
         val subs = cred.optJSONArray("subAccounts")
@@ -187,7 +187,7 @@ internal object VivoChannelProvider {
         var openToken = cred.optString("openToken")
         var diag = "cached"
         runCatching {
-            val (refreshedToken, merged) = useSubAccount(config.get("gamePackage"), cookies, subOpenId)
+            val (refreshedToken, merged) = useSubAccount(config.get("package_name"), cookies, subOpenId)
             if (refreshedToken.isNotBlank()) {
                 openToken = refreshedToken
                 cred.put("openToken", openToken)

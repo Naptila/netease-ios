@@ -27,9 +27,9 @@ internal object BilibiliChannelProvider {
 
     fun startQr(gameKey: String, config: ChannelConfig): QrStartResult {
         val params = LinkedHashMap<String, String>()
-        params["game_id"] = config.get("biliGameId")
+        params["game_id"] = config.get("bili_game_id")
         params["timestamp"] = (System.currentTimeMillis() / 1000L).toString()
-        params["sign"] = sign(params, config.get("appKey"))
+        params["sign"] = sign(params, config.get("app_key"))
 
         val resp = ChannelHttp.request(
             urlStr = QR_GEN_URL,
@@ -60,13 +60,13 @@ internal object BilibiliChannelProvider {
     fun pollQr(context: Context, gameKey: String, config: ChannelConfig): QrPollResult {
         val ticket = pendingTickets[gameKey] ?: return QrPollResult.Expired("请先生成二维码")
         val params = LinkedHashMap<String, String>()
-        params["game_id"] = config.get("biliGameId")
+        params["game_id"] = config.get("bili_game_id")
         params["is_gov_ver"] = "1"
         params["merchant_id"] = ""
         params["ticket"] = ticket
         params["timestamp"] = (System.currentTimeMillis() / 1000L).toString()
         params["zone_id"] = ""
-        params["sign"] = sign(params, config.get("appKey"))
+        params["sign"] = sign(params, config.get("app_key"))
 
         val resp = ChannelHttp.request(
             urlStr = QR_POLL_URL,
@@ -111,9 +111,9 @@ internal object BilibiliChannelProvider {
         runCatching {
             val params = LinkedHashMap<String, String>()
             params["access_key"] = accessKey
-            params["game_id"] = config.get("biliGameId")
+            params["game_id"] = config.get("bili_game_id")
             params["is_gov_ver"] = "1"
-            params["sign"] = sign(params, config.get("appKey"))
+            params["sign"] = sign(params, config.get("app_key"))
             val resp = ChannelHttp.request("$AUTO_LOGIN_URL?${ChannelHttp.encodeForm(params)}", "POST")
             val data = JSONObject(resp.body)
             if (data.optInt("code", -1) == 0 && data.optString("uid").isNotBlank()) {

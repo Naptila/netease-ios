@@ -431,12 +431,32 @@ internal class ProxyChannelController(
         }
     }
 
-    fun openUpdateRelease(offer: AppUpdateOffer) {
+    fun dismissUpdateOffer() {
+        if (appUpdateOffer?.forceUpdate == true) return
         appUpdateOffer = null
+    }
+
+    fun openUpdateRelease(offer: AppUpdateOffer) {
+        if (!offer.forceUpdate) {
+            appUpdateOffer = null
+        }
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(offer.releaseUrl)))
         }.onFailure {
             showMessage("无法打开浏览器，请手动访问 GitHub 获取更新。", StatusTone.Warning)
+        }
+    }
+
+    fun openUpdateMirror(offer: AppUpdateOffer) {
+        val url = offer.mirrorUrl
+        if (url.isBlank()) return
+        if (!offer.forceUpdate) {
+            appUpdateOffer = null
+        }
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }.onFailure {
+            showMessage("无法打开浏览器，请手动访问镜像站获取更新。", StatusTone.Warning)
         }
     }
 

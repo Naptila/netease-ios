@@ -13,7 +13,7 @@ internal object MyAppQqChannelProvider {
     private const val QQ_CODE_KEY = "yyb@cloud_game:CQ8FA#"
 
     fun buildLoginUrl(config: ChannelConfig): String {
-        val qqAppId = config.get("offerId")
+        val qqAppId = config.get("offer_id")
         return "https://openmobile.qq.com/oauth2.0/m_authorize" +
             "?client_id=${ChannelHttp.quoteStrict(qqAppId)}&scope=all" +
             "&redirect_uri=auth://tauth.qq.com/&style=qr&response_type=code"
@@ -27,7 +27,7 @@ internal object MyAppQqChannelProvider {
         pf: String,
         pfKey: String,
     ): String {
-        val qqAppId = config.get("offerId")
+        val qqAppId = config.get("offer_id")
         val timestamp = (System.currentTimeMillis() / 1000L).toString()
         val body = JSONObject().apply {
             put("appID", qqAppId)
@@ -69,7 +69,7 @@ internal object MyAppQqChannelProvider {
         payToken: String,
         expiresIn: Long,
     ): String {
-        val qqAppId = config.get("offerId")
+        val qqAppId = config.get("offer_id")
         val ts = System.currentTimeMillis().toString()
         val sig = ChannelHttp.md5Hex(ts + SIG_MAGIC)
         val query = ChannelHttp.encodeForm(

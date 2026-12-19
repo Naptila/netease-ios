@@ -180,8 +180,9 @@ class MainActivity : ComponentActivity() {
                         proxyController.refreshChannelState()
                         showMessage("已更新「${channel.displayName}」渠道参数。", StatusTone.Success)
                     },
-                    onDismissUpdateOffer = { proxyController.appUpdateOffer = null },
+                    onDismissUpdateOffer = proxyController::dismissUpdateOffer,
                     onOpenUpdateRelease = proxyController::openUpdateRelease,
+                    onOpenUpdateMirror = proxyController::openUpdateMirror,
                 )
             }
         }

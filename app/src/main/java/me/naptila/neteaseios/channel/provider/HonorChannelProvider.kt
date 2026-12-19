@@ -107,7 +107,7 @@ internal object HonorChannelProvider {
             put("accessToken", token)
             put("randomId", dev.optString("deviceId"))
             put("chId", CH_ID)
-            put("pName", config.get("packageName"))
+            put("pName", config.get("package_name"))
             put("apkVer", APK_VER)
             put("apkVerName", APK_VER_NAME)
             put("hman", dev.optString("brand", "HONOR"))
@@ -130,8 +130,8 @@ internal object HonorChannelProvider {
     private fun exchangeOAuthCode(config: ChannelConfig, cred: JSONObject, dev: JSONObject): String {
         val st = cred.optString("serviceToken")
         if (st.length < 20) return ""
-        val pkg = config.get("packageName")
-        val appId = config.get("appId")
+        val pkg = config.get("package_name")
+        val appId = config.get("app_id")
         val siteId = cred.optString("siteId", "1").ifBlank { "1" }
         val transformed = st.substring(0, 20) + ChannelHttp.sha256Hex("$st:$pkg")
         val (resp, _) = accountPost(
@@ -164,7 +164,7 @@ internal object HonorChannelProvider {
     private fun aggregateLogin(config: ChannelConfig, oauthCode: String, dev: JSONObject): HonorGameSession? {
         val body = JSONObject().apply {
             put("amsPackageName", AMS_PKG)
-            put("appId", config.get("appId"))
+            put("appId", config.get("app_id"))
             put("oauthCode", oauthCode)
             put("realNameAuthMode", 0)
             put("scene", 0)

@@ -96,7 +96,7 @@ internal object UcChannelProvider {
     private fun buildGameData(config: ChannelConfig, dev: JSONObject): JSONObject =
         JSONObject().apply {
             put("cpId", 0)
-            put("gameId", config.getInt("ucGameId", 0))
+            put("gameId", config.getInt("uc_game_id", 0))
             put("channelId", "")
             put("serverId", 0)
             put("serverName", "")
@@ -106,8 +106,8 @@ internal object UcChannelProvider {
             put("zoneId", "")
             put("zoneName", "")
             put("apkChannelId", "")
-            put("versionCode", config.getInt("versionCode", 100))
-            put("versionName", config.get("versionName", "1.0.0"))
+            put("versionCode", config.getInt("version_code", 100))
+            put("versionName", config.get("version_name", "1.0.0"))
             put("brandId", "JY")
             put("firstInstallTime", dev.optLong("firstInstallTime", System.currentTimeMillis()))
             put("packType", "net")

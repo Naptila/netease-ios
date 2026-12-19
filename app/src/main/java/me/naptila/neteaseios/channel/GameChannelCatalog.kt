@@ -20,8 +20,10 @@ internal enum class CatalogSource {
 
 internal data class CatalogMeta(
     val version: String,
+    val minAppVersion: String = "",
     val configVersion: Int,
     val updatedAt: String,
+    val mirrorUrl: String = "",
     val changelog: String,
     val gameCount: Int,
     val source: CatalogSource,
@@ -54,6 +56,8 @@ internal data class AppUpdateOffer(
     val latestVersion: String,
     val changelog: String,
     val releaseUrl: String,
+    val mirrorUrl: String = "",
+    val forceUpdate: Boolean = false,
 )
 
 internal object GameChannelCatalog {
@@ -227,7 +231,7 @@ internal object GameChannelCatalog {
                     val chId = ck.next()
                     chObj.optJSONObject(chId)?.let { cfg ->
                         chMap[chId] = cfg
-                        for (pkgKey in listOf("packageName", "gamePackage", "bid")) {
+                        for (pkgKey in listOf("package_name", "packageName", "gamePackage", "bid")) {
                             cfg.optString(pkgKey, "").takeIf { it.isNotBlank() }?.let { pkgs.add(it) }
                         }
                     }
@@ -256,11 +260,18 @@ internal object GameChannelCatalog {
         if (games.isEmpty()) return null
         val rawVersion = root.opt("version")?.toString()?.trim().orEmpty()
         val version = if (isValidVersion(rawVersion)) rawVersion else ""
+        val rawMinAppVersion = root.opt("min_app_version")?.toString()?.trim().orEmpty()
+        val minAppVersion = if (isValidVersion(rawMinAppVersion)) rawMinAppVersion else ""
         val configVersion = root.optInt("config_version", 0)
+        val mirrorUrl = root.optString("mirror_url", "").trim().takeIf {
+            it.startsWith("https://", ignoreCase = true)
+        }.orEmpty()
         val meta = CatalogMeta(
             version = version,
+            minAppVersion = minAppVersion,
             configVersion = configVersion,
             updatedAt = root.optString("updated_at", ""),
+            mirrorUrl = mirrorUrl,
             changelog = root.optString("changelog", ""),
             gameCount = games.size,
             source = source,
@@ -276,7 +287,14 @@ internal object GameChannelCatalog {
         }.getOrNull()
         return raw?.let { parseCatalog(it, CatalogSource.BUNDLED) }
             ?: LoadedCatalog(
-                meta = CatalogMeta("", 0, "", "", 0, CatalogSource.BUNDLED),
+                meta = CatalogMeta(
+                    version = "",
+                    configVersion = 0,
+                    updatedAt = "",
+                    changelog = "",
+                    gameCount = 0,
+                    source = CatalogSource.BUNDLED,
+                ),
                 games = emptyMap(),
             )
     }
@@ -359,8 +377,12 @@ internal object GameChannelCatalog {
         if (!isValidVersion(currentAppVersion)) return null
 
         val meta = syncedCatalogMeta ?: loadCatalog(context.applicationContext).meta
-        val catalogChangelog = meta.changelog.trim().takeIf {
+        val hasNewerCatalogVersion =
             isValidVersion(meta.version) && compareVersion(meta.version, currentAppVersion) > 0
+        val forceUpdate =
+            isValidVersion(meta.minAppVersion) && compareVersion(meta.minAppVersion, currentAppVersion) > 0
+        val catalogChangelog = meta.changelog.trim().takeIf {
+            hasNewerCatalogVersion || forceUpdate
         }.orEmpty()
 
         val releaseOffer = runCatching {
@@ -381,16 +403,26 @@ internal object GameChannelCatalog {
                 latestVersion = tag,
                 changelog = catalogChangelog,
                 releaseUrl = htmlUrl,
+                mirrorUrl = meta.mirrorUrl,
+                forceUpdate = forceUpdate,
             )
         }.getOrNull()
-        if (releaseOffer != null) return releaseOffer
+        if (
+            releaseOffer != null &&
+            (!hasNewerCatalogVersion || compareVersion(releaseOffer.latestVersion, meta.version) >= 0)
+        ) {
+            return releaseOffer
+        }
 
-        if (isValidVersion(meta.version) && compareVersion(meta.version, currentAppVersion) > 0) {
+        if (hasNewerCatalogVersion || forceUpdate) {
+            val targetVersion = if (hasNewerCatalogVersion) meta.version else meta.minAppVersion
             return AppUpdateOffer(
                 currentVersion = currentAppVersion,
-                latestVersion = meta.version,
+                latestVersion = targetVersion,
                 changelog = catalogChangelog,
                 releaseUrl = DEFAULT_GITHUB_RELEASES_URL,
+                mirrorUrl = meta.mirrorUrl,
+                forceUpdate = forceUpdate,
             )
         }
         return null
