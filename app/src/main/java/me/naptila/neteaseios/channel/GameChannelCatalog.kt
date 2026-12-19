@@ -117,6 +117,7 @@ internal object GameChannelCatalog {
         val name: String,
         val packages: Set<String>,
         val channels: Map<String, JSONObject>,
+        val qrCreateParams: Map<String, String> = emptyMap(),
     )
 
     private data class LoadedCatalog(
@@ -232,11 +233,24 @@ internal object GameChannelCatalog {
                     }
                 }
             }
+            val qrParams = LinkedHashMap<String, String>()
+            val qrObj = gObj.optJSONObject("qr_code_params")
+            if (qrObj != null) {
+                val qk = qrObj.keys()
+                while (qk.hasNext()) {
+                    val k = qk.next()
+                    val v = qrObj.opt(k)
+                    if (k.isNotBlank() && v != null && v != JSONObject.NULL) {
+                        qrParams[k] = v.toString()
+                    }
+                }
+            }
             games[gid] = CatalogGameEntry(
                 gameId = gid,
                 name = gObj.optString("name", ""),
                 packages = pkgs,
                 channels = chMap,
+                qrCreateParams = qrParams,
             )
         }
         if (games.isEmpty()) return null
@@ -485,6 +499,19 @@ internal object GameChannelCatalog {
             ?: return null
         val raw = entry.channels[channel.catalogKey] ?: return null
         return ChannelConfig.fromJson(channel, raw, isCustom = false)
+    }
+
+    fun resolveQrCreateParams(
+        context: Context,
+        packageName: String,
+        detectedGameId: String?,
+    ): Map<String, String> {
+        val catalog = loadCatalog(context).games
+        val gameId = resolveGameIdForPackage(context, packageName, detectedGameId)
+        val entry = catalog[gameId]
+            ?: catalog.values.firstOrNull { packageName.isNotBlank() && it.packages.contains(packageName) }
+            ?: return emptyMap()
+        return entry.qrCreateParams
     }
 
     fun supportedChannelsFor(

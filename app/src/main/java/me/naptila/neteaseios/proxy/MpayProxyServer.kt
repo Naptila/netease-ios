@@ -281,16 +281,41 @@ internal class MpayProxyServer(context: Context) {
         }
 
         // ── Forward to real service.mkey.163.com ────────────────────────
-        val forwardTarget = if (path.endsWith("/api/qrcode/create_login")) {
-            replaceQueryParam(target, "cv", MPAY_QR_CV)
-        } else {
-            target
+        var forwardTarget = target
+        var forwardBody = reqBody
+        var qrRewriteNote = ""
+        if (path.endsWith("/api/qrcode/create_login")) {
+            val isFormPost = method.equals("POST", ignoreCase = true) &&
+                reqBody.isNotEmpty() &&
+                headers["content-type"].orEmpty().contains("application/x-www-form-urlencoded", ignoreCase = true)
+            val rawBodyStr = if (isFormPost) String(reqBody, StandardCharsets.UTF_8) else ""
+            val reqGameId = current?.detectedGameId?.takeIf { it.isNotBlank() }
+                ?: getQueryParam(query, "game_id")
+                ?: getQueryParam(rawBodyStr, "game_id")
+            val customParams = GameChannelCatalog.resolveQrCreateParams(
+                context = appContext,
+                packageName = current?.packageName.orEmpty(),
+                detectedGameId = reqGameId,
+            )
+            val paramsToApply = customParams.ifEmpty { mapOf("cv" to MPAY_QR_CV) }
+            if (isFormPost) {
+                var bodyStr = rawBodyStr
+                for ((k, v) in paramsToApply) {
+                    bodyStr = replaceFormParam(bodyStr, k, v)
+                }
+                forwardBody = bodyStr.toByteArray(StandardCharsets.UTF_8)
+            }
+            if (!isFormPost || query.isNotEmpty()) {
+                for ((k, v) in paramsToApply) {
+                    forwardTarget = replaceQueryParam(forwardTarget, k, v)
+                }
+            }
+            qrRewriteNote = " [${paramsToApply.entries.joinToString(", ") { "${it.key}=${it.value}" }}]"
         }
         val t0 = System.currentTimeMillis()
         val modeTag = mode.displayName
-        val cvNote = if (forwardTarget !== target) " [cv=$MPAY_QR_CV]" else ""
-        ProxyLog.add(">> [$modeTag] $method $path$cvNote")
-        val up = forwardToUpstream(method, forwardTarget, headers, reqBody)
+        ProxyLog.add(">> [$modeTag] $method $path$qrRewriteNote")
+        val up = forwardToUpstream(method, forwardTarget, headers, forwardBody)
         val dt = System.currentTimeMillis() - t0
         val errHint = if (up.statusCode >= 400 && up.body.isNotEmpty() && path.contains("/qrcode/")) {
             runCatching {
@@ -302,7 +327,7 @@ internal class MpayProxyServer(context: Context) {
         } else {
             ""
         }
-        ProxyLog.add("[$modeTag] $method $path$cvNote -> HTTP ${up.statusCode} (${up.body.size}B, ${dt}ms)$errHint")
+        ProxyLog.add("[$modeTag] $method $path$qrRewriteNote -> HTTP ${up.statusCode} (${up.body.size}B, ${dt}ms)$errHint")
 
         // Permanent QR code login entry in ALL modes (matches netease-android behavior)
         if (up.statusCode == 200 && CONFIG_PATH_REGEX.matches(path)) {
@@ -725,25 +750,30 @@ internal class MpayProxyServer(context: Context) {
         return bos.toByteArray()
     }
 
-    private fun replaceQueryParam(target: String, key: String, value: String): String {
-        val qIdx = target.indexOf('?')
-        if (qIdx < 0) return "$target?$key=$value"
-        val base = target.substring(0, qIdx)
-        val rawQuery = target.substring(qIdx + 1)
-        val parts = if (rawQuery.isEmpty()) mutableListOf() else rawQuery.split('&').toMutableList()
+    private fun replaceFormParam(rawParams: String, key: String, value: String): String {
+        val encodedValue = Uri.encode(value)
+        val parts = if (rawParams.isEmpty()) mutableListOf() else rawParams.split('&').toMutableList()
         var replaced = false
         for (i in parts.indices) {
             val eq = parts[i].indexOf('=')
             val k = if (eq >= 0) parts[i].substring(0, eq) else parts[i]
             if (k == key) {
-                parts[i] = "$key=$value"
+                parts[i] = "$key=$encodedValue"
                 replaced = true
             }
         }
         if (!replaced) {
-            parts.add("$key=$value")
+            parts.add("$key=$encodedValue")
         }
-        return "$base?${parts.joinToString("&")}"
+        return parts.joinToString("&")
+    }
+
+    private fun replaceQueryParam(target: String, key: String, value: String): String {
+        val qIdx = target.indexOf('?')
+        if (qIdx < 0) return "$target?$key=${Uri.encode(value)}"
+        val base = target.substring(0, qIdx)
+        val rawQuery = target.substring(qIdx + 1)
+        return "$base?${replaceFormParam(rawQuery, key, value)}"
     }
 
     private fun getQueryParam(query: String, key: String): String? {
