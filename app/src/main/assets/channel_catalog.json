@@ -1,10 +1,10 @@
 {
-  "version": "2.1.0",
+  "version": "2.1.1",
   "min_app_version": "2.1.0",
-  "config_version": 4,
-  "updated_at": "2026-12-19",
-  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.1.0.apk",
-  "changelog": "- 【强制更新】渠道配置文件字段已全面统一为下划线命名（snake_case），旧版客户端将无法正常读取最新云端渠道配置，请尽快更新至此版本\n- 更新弹窗新增「镜像下载」直达按钮与最低兼容版本强制更新检测\n- 新增《实况足球》华为、九游渠道服配置及扫码登录参数适配\n- 下载地址：\n  GitHub：https://github.com/Naptila/netease-ios/releases/latest\n  镜像站：https://dl.naptila.cc/netease-ios-v2.1.0.apk",
+  "config_version": 5,
+  "updated_at": "2026-12-21",
+  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.1.1.apk",
+  "changelog": "- 新增华为 HMS 6.13+ OpenID 鉴权支持，修复《实况足球》华为渠道服登录\n- 同步补齐《阴阳师》华为渠道服迁移过渡态鉴权参数\n- 若仍在使用 v2.1.0 以下版本，请更新至此版本以兼容最新云端渠道配置",
   "games": {
     "ba2": {
       "package": "com.netease.ms",
@@ -173,7 +173,8 @@
           "app_id": "10531189",
           "cp_id": "900086000000106632",
           "package_name": "com.netease.onmyoji.huawei",
-          "sdk_version": "6.1.0.301"
+          "sdk_version": "6.1.0.301",
+          "extra_sdk_info": true
         },
         "myapp": {
           "wx_app_id": "wx29b9e58996008b84",
@@ -928,7 +929,8 @@
           "app_id": "100190221",
           "cp_id": "900086000000106632",
           "package_name": "com.netease.pes.huawei",
-          "sdk_version": "6.13.0.300"
+          "sdk_version": "6.13.0.300",
+          "openid_auth": true
         },
         "nearme_vivo": {
           "package_name": "com.netease.pes.vivo",

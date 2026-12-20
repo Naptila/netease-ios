@@ -109,6 +109,13 @@ internal data class ChannelConfig(
 
     fun getInt(key: String, default: Int = 0): Int = params[key]?.toIntOrNull() ?: default
 
+    fun getBoolean(key: String, default: Boolean = false): Boolean =
+        when (params[key]?.trim()?.lowercase()) {
+            "true", "1" -> true
+            "false", "0" -> false
+            else -> default
+        }
+
     fun isConfigured(): Boolean = when (channel) {
         ChannelType.M4399 -> get("game_key").isNotBlank() && get("package_name").isNotBlank()
         ChannelType.BILIBILI -> get("bili_game_id").isNotBlank() && get("app_key").isNotBlank()

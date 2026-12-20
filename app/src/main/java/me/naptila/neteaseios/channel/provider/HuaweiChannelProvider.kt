@@ -165,11 +165,16 @@ internal object HuaweiChannelProvider {
         pending.remove(gameKey)
     }
 
-    private fun ensureGameAccessToken(config: ChannelConfig, cred: JSONObject, dev: JSONObject): String {
+    private fun ensureGameAccessToken(
+        config: ChannelConfig,
+        cred: JSONObject,
+        dev: JSONObject,
+        needOpenId: Boolean = false,
+    ): String {
         val now = System.currentTimeMillis() / 1000L
         val existing = cred.optString("accessToken")
         val expiredTime = cred.optLong("expiredTime", 0L)
-        if (existing.isNotBlank() && expiredTime > now + 60L) {
+        if (existing.isNotBlank() && expiredTime > now + 60L && (!needOpenId || cred.optString("openId").isNotBlank())) {
             return existing
         }
         val st = cred.optString("serviceToken")
@@ -206,6 +211,10 @@ internal object HuaweiChannelProvider {
         if (at.isBlank() || data.has("error")) return ""
         val ttl = data.optLong("expire_in", data.optLong("expires_in", 3600L))
         cred.put("accessToken", at)
+        val openId = data.optString("open_id")
+        if (openId.isNotBlank()) {
+            cred.put("openId", openId)
+        }
         cred.put("expiredTime", now + ttl)
         return at
     }
@@ -214,6 +223,40 @@ internal object HuaweiChannelProvider {
         val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.HUAWEI) ?: return null
         if (cred.optString("serviceToken").isBlank()) return null
         val dev = ensureDevice(context, gameKey)
+
+        if (config.getBoolean("openid_auth")) {
+            val at = ensureGameAccessToken(config, cred, dev, needOpenId = true)
+            ChannelStore.saveCredJson(context, gameKey, ChannelType.HUAWEI, cred)
+            val openId = cred.optString("openId")
+            if (at.isBlank() || openId.isBlank()) return null
+            val sdkInfo = JSONObject().apply {
+                put("openid", openId)
+                put("accessToken", at)
+                put("transtition_version", 2)
+            }
+            val extraData = JSONObject().apply {
+                put("playerLevel", "0")
+                put("sdk_info", sdkInfo)
+            }.toString()
+            return ChannelSession(
+                channel = ChannelType.HUAWEI,
+                loginChannel = ChannelType.HUAWEI.loginChannel,
+                appChannel = ChannelType.HUAWEI.loginChannel,
+                sdkVersion = config.sdkVersion,
+                uid = openId,
+                session = at,
+                udid = dev.optString("device_uuid"),
+                nick = cred.optString("nick").ifBlank { openId },
+                extraSauth = mapOf(
+                    "anonymous" to "",
+                    "get_access_token" to "1",
+                    "extra_data" to extraData,
+                    "timestamp" to "",
+                    "realname" to "{\"realname_type\":0,\"duration\":0}",
+                ),
+                diag = "hw_openid_ok",
+            )
+        }
 
         var authData: JSONObject? = null
         for (attempt in 0 until 2) {
@@ -279,6 +322,20 @@ internal object HuaweiChannelProvider {
         } else {
             "1"
         }
+        val useExtraSdkInfo = config.getBoolean("extra_sdk_info")
+        val extraData = if (useExtraSdkInfo) {
+            val sdkInfo = JSONObject().apply {
+                put("transtition_version", 1)
+                put("openId", ok.optString("openId"))
+                put("accessToken", cred.optString("accessToken"))
+            }
+            JSONObject().apply {
+                put("playerLevel", playerLevel)
+                put("sdk_info", sdkInfo)
+            }.toString()
+        } else {
+            playerLevel
+        }
         return ChannelSession(
             channel = ChannelType.HUAWEI,
             loginChannel = ChannelType.HUAWEI.loginChannel,
@@ -290,8 +347,8 @@ internal object HuaweiChannelProvider {
             nick = cred.optString("nick").ifBlank { ok.optString("playerId") },
             extraSauth = mapOf(
                 "anonymous" to "",
-                "get_access_token" to "0",
-                "extra_data" to playerLevel,
+                "get_access_token" to if (useExtraSdkInfo) "1" else "0",
+                "extra_data" to extraData,
                 "timestamp" to ok.optString("ts"),
                 "realname" to "{\"realname_type\":0,\"duration\":0}",
             ),
