@@ -28,6 +28,7 @@ import me.naptila.neteaseios.channel.ChannelType
 import me.naptila.neteaseios.channel.GameChannelCatalog
 import me.naptila.neteaseios.channel.QrPollResult
 import me.naptila.neteaseios.channel.net.ChannelHttp
+import me.naptila.neteaseios.channel.provider.BaiduChannelProvider
 import me.naptila.neteaseios.channel.provider.M4399ChannelProvider
 import me.naptila.neteaseios.channel.provider.MyAppQqChannelProvider
 import me.naptila.neteaseios.channel.provider.OppoChannelProvider
@@ -211,6 +212,15 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                 return super.shouldInterceptRequest(view, request)
             }
 
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (isPopup) return
+                val u = url ?: return
+                if (channel == ChannelType.BAIDU) {
+                    checkBaiduCookies(u)
+                }
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 if (isPopup) return
@@ -219,6 +229,8 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                     completeVivo(u)
                 } else if (channel == ChannelType.MYAPP_QQ) {
                     handleNavigationUrl(u)
+                } else if (channel == ChannelType.BAIDU) {
+                    checkBaiduCookies(u)
                 }
             }
         }
@@ -264,6 +276,10 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
             ChannelType.MYAPP_QQ -> {
                 statusView.text = "请在下方完成 QQ 账号授权"
                 wv.loadUrl(MyAppQqChannelProvider.buildLoginUrl(config))
+            }
+            ChannelType.BAIDU -> {
+                statusView.text = "请在下方登录百度账号"
+                wv.loadUrl(BaiduChannelProvider.LOGIN_URL)
             }
             else -> finish()
         }
@@ -593,6 +609,15 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                     return true
                 }
             }
+            ChannelType.BAIDU -> {
+                if (checkBaiduCookies(url)) {
+                    return true
+                }
+                val lower = url.lowercase()
+                if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+                    return true
+                }
+            }
             else -> Unit
         }
         return false
@@ -682,6 +707,56 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                 runOnUiThread {
                     statusView.text = "登录失败: ${err.message}"
                     Toast.makeText(this, err.message ?: "登录失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun checkBaiduCookies(url: String): Boolean {
+        if (handled.get()) return true
+        val cm = CookieManager.getInstance()
+        cm.flush()
+        val urls = listOf(
+            url,
+            "https://baidu.com",
+            "https://wappass.baidu.com",
+            "https://passport.baidu.com",
+        )
+        var bduss = ""
+        var ptoken = ""
+        for (target in urls) {
+            if (!target.startsWith("http://") && !target.startsWith("https://")) continue
+            val parsed = ChannelHttp.parseCookieString(cm.getCookie(target))
+            val b = parsed["BDUSS"].orEmpty().trim()
+            if (b.isNotBlank() && !b.equals("deleted", ignoreCase = true)) {
+                bduss = b
+            }
+            val p = parsed["PTOKEN"].orEmpty().trim()
+            if (p.isNotBlank() && !p.equals("deleted", ignoreCase = true)) {
+                ptoken = p
+            }
+            if (bduss.isNotBlank() && ptoken.isNotBlank()) break
+        }
+        if (bduss.isBlank()) return false
+        completeBaidu(bduss, ptoken)
+        return true
+    }
+
+    private fun completeBaidu(bduss: String, ptoken: String) {
+        if (!handled.compareAndSet(false, true)) return
+        runOnUiThread { statusView.text = "已捕获百度登录态，正在换取渠道凭据..." }
+        Thread {
+            runCatching {
+                BaiduChannelProvider.completeWebLogin(this, gameKey, config, bduss, ptoken)
+            }.onSuccess { nick ->
+                ProxyLog.add("[百度] 登录成功: $nick")
+                runOnUiThread { finishWithSuccess(nick) }
+            }.onFailure { err ->
+                handled.set(false)
+                ProxyLog.add("[百度] 换取凭据失败: ${err.message}")
+                runOnUiThread {
+                    statusView.text = "百度授权失败: ${err.message}"
+                    Toast.makeText(this, err.message ?: "百度授权失败", Toast.LENGTH_LONG).show()
                 }
             }
         }.start()

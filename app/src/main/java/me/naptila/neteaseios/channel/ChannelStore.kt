@@ -48,6 +48,9 @@ internal object ChannelStore {
         ChannelType.MYAPP -> cred.optString("openid").isNotBlank() && cred.optString("atk").isNotBlank()
         ChannelType.MYAPP_QQ -> cred.optString("openid").isNotBlank() && cred.optString("atk").isNotBlank()
         ChannelType.UC -> cred.optString("sid").isNotBlank() || cred.optString("refreshToken").isNotBlank()
+        ChannelType.BAIDU -> cred.optString("gpUin").isNotBlank() && cred.optString("gpToken").isNotBlank()
+        ChannelType.EWAN -> cred.optString("openId").isNotBlank() &&
+            (cred.optString("signToken").isNotBlank() || cred.optString("token").isNotBlank())
     }
 
     private fun deriveAccountId(channel: ChannelType, cred: JSONObject): String {
@@ -64,6 +67,10 @@ internal object ChannelStore {
             ChannelType.MYAPP -> cred.optString("openid")
             ChannelType.MYAPP_QQ -> cred.optString("openid")
             ChannelType.UC -> cred.optString("accountId")
+            ChannelType.BAIDU -> cred.optString("gpUin")
+                .ifBlank { cred.optString("bdUid") }
+            ChannelType.EWAN -> cred.optString("openId")
+                .ifBlank { cred.optString("channelUid") }
         }
         return raw.ifBlank {
             cred.optString("_accountId").ifBlank { "legacy_${channel.id}" }
@@ -73,6 +80,10 @@ internal object ChannelStore {
     private fun extractUid(channel: ChannelType, cred: JSONObject): String = when (channel) {
         ChannelType.OPPO -> cred.optString("chosenAccountId")
             .ifBlank { cred.optJSONObject("loginResp")?.optString("ssoid").orEmpty() }
+        ChannelType.BAIDU -> cred.optString("gpUin")
+            .ifBlank { cred.optString("bdUid") }
+        ChannelType.EWAN -> cred.optString("openId")
+            .ifBlank { cred.optString("channelUid") }
         else -> cred.optString("uid")
             .ifBlank { cred.optString("subOpenId") }
             .ifBlank { cred.optString("chosenAccountId") }

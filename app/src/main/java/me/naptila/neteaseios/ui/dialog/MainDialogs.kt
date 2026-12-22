@@ -25,7 +25,8 @@ internal data class ActiveQrDialog(
     val config: ChannelConfig,
 )
 
-internal data class ActiveUcDialog(
+internal data class ActiveSmsDialog(
+    val channel: ChannelType,
     val gameKey: String,
     val config: ChannelConfig,
 )
@@ -39,14 +40,14 @@ internal data class ActiveConfigEditor(
 @Composable
 internal fun MainModalDialogs(
     qrDialog: ActiveQrDialog?,
-    ucDialog: ActiveUcDialog?,
+    smsDialog: ActiveSmsDialog?,
     configEditor: ActiveConfigEditor?,
     appUpdateOffer: AppUpdateOffer?,
     onDismissQr: () -> Unit,
     onOpenQrSameDeviceWeb: (ChannelType, String) -> Unit,
     onQrSuccess: (ChannelType, String) -> Unit,
-    onDismissUc: () -> Unit,
-    onUcSuccess: (String) -> Unit,
+    onDismissSms: () -> Unit,
+    onSmsSuccess: (ChannelType, String) -> Unit,
     onDismissConfigEditor: () -> Unit,
     onConfigSaved: (ChannelType) -> Unit,
     onDismissUpdateOffer: () -> Unit,
@@ -64,12 +65,13 @@ internal fun MainModalDialogs(
         )
     }
 
-    ucDialog?.let { dlg ->
-        UcSmsLoginDialog(
+    smsDialog?.let { dlg ->
+        SmsChannelLoginDialog(
+            channel = dlg.channel,
             gameKey = dlg.gameKey,
             config = dlg.config,
-            onDismiss = onDismissUc,
-            onSuccess = onUcSuccess,
+            onDismiss = onDismissSms,
+            onSuccess = { nick -> onSmsSuccess(dlg.channel, nick) },
         )
     }
 

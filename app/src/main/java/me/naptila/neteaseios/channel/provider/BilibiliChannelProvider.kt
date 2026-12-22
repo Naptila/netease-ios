@@ -7,6 +7,7 @@ import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
 import me.naptila.neteaseios.channel.QrPollResult
 import me.naptila.neteaseios.channel.QrStartResult
+import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -22,7 +23,7 @@ internal object BilibiliChannelProvider {
         val plain = params.keys.sorted()
             .filter { it != "sign" }
             .joinToString("") { params[it].orEmpty() }
-        return ChannelHttp.md5Hex(plain + appKey)
+        return ChannelCrypto.md5Hex(plain + appKey)
     }
 
     fun startQr(gameKey: String, config: ChannelConfig): QrStartResult {
@@ -87,7 +88,7 @@ internal object BilibiliChannelProvider {
                 put("accessKey", accessKey)
                 put("nick", nick)
                 put("expires", data.optLong("expires", System.currentTimeMillis() / 1000L + 30L * 86400L))
-                put("udid", prev?.optString("udid").orEmpty().ifBlank { ChannelHttp.randomHex(32) })
+                put("udid", prev?.optString("udid").orEmpty().ifBlank { ChannelCrypto.randomHex(32) })
                 put("updatedAt", System.currentTimeMillis())
             }
             ChannelStore.saveCredJson(context, gameKey, ChannelType.BILIBILI, cred)
@@ -135,11 +136,11 @@ internal object BilibiliChannelProvider {
             sdkVersion = config.sdkVersion,
             uid = uid,
             session = accessKey,
-            udid = cred.optString("udid").ifBlank { ChannelHttp.randomHex(32) },
+            udid = cred.optString("udid").ifBlank { ChannelCrypto.randomHex(32) },
             nick = nick,
             extraSauth = mapOf(
                 "get_access_token" to "1",
-                "realname" to "{\"realname_type\":0,\"age\":22}",
+                "realname" to ChannelSession.REALNAME_ADULT_JSON,
             ),
             diag = diag,
         )

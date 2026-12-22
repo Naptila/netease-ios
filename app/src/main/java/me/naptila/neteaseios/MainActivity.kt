@@ -160,7 +160,7 @@ class MainActivity : ComponentActivity() {
 
                 MainModalDialogs(
                     qrDialog = proxyController.activeQrDialog,
-                    ucDialog = proxyController.activeUcDialog,
+                    smsDialog = proxyController.activeSmsDialog,
                     configEditor = proxyController.activeConfigEditor,
                     appUpdateOffer = proxyController.appUpdateOffer,
                     onDismissQr = { proxyController.activeQrDialog = null },
@@ -169,10 +169,10 @@ class MainActivity : ComponentActivity() {
                         proxyController.activeQrDialog = null
                         proxyController.onChannelLoginSucceeded(channel, nick)
                     },
-                    onDismissUc = { proxyController.activeUcDialog = null },
-                    onUcSuccess = { nick ->
-                        proxyController.activeUcDialog = null
-                        proxyController.onChannelLoginSucceeded(ChannelType.UC, nick)
+                    onDismissSms = { proxyController.activeSmsDialog = null },
+                    onSmsSuccess = { channel, nick ->
+                        proxyController.activeSmsDialog = null
+                        proxyController.onChannelLoginSucceeded(channel, nick)
                     },
                     onDismissConfigEditor = { proxyController.activeConfigEditor = null },
                     onConfigSaved = { channel ->

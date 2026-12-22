@@ -7,6 +7,7 @@ import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
 import me.naptila.neteaseios.channel.QrPollResult
 import me.naptila.neteaseios.channel.QrStartResult
+import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import me.naptila.neteaseios.channel.net.HttpResp
 import me.naptila.neteaseios.proxy.ProxyDebugFlags
@@ -31,14 +32,14 @@ internal object HuaweiChannelProvider {
 
     private val pending = ConcurrentHashMap<String, PendingHuawei>()
 
-    private fun ctrId(): String = "${System.currentTimeMillis()}${ChannelHttp.randomDigits(19)}"
+    private fun ctrId(): String = "${System.currentTimeMillis()}${ChannelCrypto.randomDigits(19)}"
 
     private fun ensureDevice(context: Context, gameKey: String): JSONObject {
         val prev = ChannelStore.loadDeviceJson(context, gameKey, "huawei")
         if (prev.optString("device_uuid").isNotBlank()) return prev
         val dev = JSONObject().apply {
             put("device_uuid", UUID.randomUUID().toString())
-            put("deviceId", ChannelHttp.randomHex(64))
+            put("deviceId", ChannelCrypto.randomHex(64))
             put("deviceIdType", 4)
             put("brand", "HUAWEI")
             put("manufacturer", "HUAWEI")
@@ -181,7 +182,7 @@ internal object HuaweiChannelProvider {
         if (st.length < 20) return ""
         val pkg = config.get("package_name")
         val appId = config.get("app_id")
-        val transformed = st.substring(0, 20) + ChannelHttp.sha256Hex("$st:$pkg")
+        val transformed = st.substring(0, 20) + ChannelCrypto.sha256Hex("$st:$pkg")
         val url = "$OAUTH_HOST/oauth2/v3/silent_token?client_id=$appId&sdkVersion=61400300&ctrID=${ctrId()}"
         val body = ChannelHttp.encodeForm(
             mapOf(
@@ -252,7 +253,7 @@ internal object HuaweiChannelProvider {
                     "get_access_token" to "1",
                     "extra_data" to extraData,
                     "timestamp" to "",
-                    "realname" to "{\"realname_type\":0,\"duration\":0}",
+                    "realname" to ChannelSession.REALNAME_DURATION_JSON,
                 ),
                 diag = "hw_openid_ok",
             )
@@ -350,7 +351,7 @@ internal object HuaweiChannelProvider {
                 "get_access_token" to if (useExtraSdkInfo) "1" else "0",
                 "extra_data" to extraData,
                 "timestamp" to ok.optString("ts"),
-                "realname" to "{\"realname_type\":0,\"duration\":0}",
+                "realname" to ChannelSession.REALNAME_DURATION_JSON,
             ),
             diag = "hw_sign_ok",
         )

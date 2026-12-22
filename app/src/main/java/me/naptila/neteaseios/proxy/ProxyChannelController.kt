@@ -29,7 +29,7 @@ import me.naptila.neteaseios.ui.BridgeUiState
 import me.naptila.neteaseios.ui.StatusTone
 import me.naptila.neteaseios.ui.dialog.ActiveConfigEditor
 import me.naptila.neteaseios.ui.dialog.ActiveQrDialog
-import me.naptila.neteaseios.ui.dialog.ActiveUcDialog
+import me.naptila.neteaseios.ui.dialog.ActiveSmsDialog
 
 internal class ProxyChannelController(
     private val context: Context,
@@ -42,7 +42,7 @@ internal class ProxyChannelController(
     private val hideClassicOverlay: () -> Unit,
 ) {
     var activeQrDialog by mutableStateOf<ActiveQrDialog?>(null)
-    var activeUcDialog by mutableStateOf<ActiveUcDialog?>(null)
+    var activeSmsDialog by mutableStateOf<ActiveSmsDialog?>(null)
     var activeConfigEditor by mutableStateOf<ActiveConfigEditor?>(null)
     var appUpdateOffer by mutableStateOf<AppUpdateOffer?>(null)
 
@@ -184,7 +184,7 @@ internal class ProxyChannelController(
                 activeQrDialog = ActiveQrDialog(channel = channel, gameKey = gameKey, config = config)
             }
             ChannelAuthKind.SMS -> {
-                activeUcDialog = ActiveUcDialog(gameKey = gameKey, config = config)
+                activeSmsDialog = ActiveSmsDialog(channel = channel, gameKey = gameKey, config = config)
             }
         }
     }

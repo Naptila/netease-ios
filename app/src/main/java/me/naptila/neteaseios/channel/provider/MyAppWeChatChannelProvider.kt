@@ -7,6 +7,7 @@ import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
 import me.naptila.neteaseios.channel.QrPollResult
 import me.naptila.neteaseios.channel.QrStartResult
+import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -22,7 +23,7 @@ internal object MyAppWeChatChannelProvider {
 
     private val pending = ConcurrentHashMap<String, PendingMyApp>()
 
-    private fun ysdkSig(ts: String): String = ChannelHttp.md5Hex(ts + SIG_MAGIC)
+    private fun ysdkSig(ts: String): String = ChannelCrypto.md5Hex(ts + SIG_MAGIC)
 
     fun startQr(gameKey: String, config: ChannelConfig): QrStartResult {
         val wxAppId = config.get("wx_app_id")
@@ -142,7 +143,7 @@ internal object MyAppWeChatChannelProvider {
             put("pf", v.optString("pf"))
             put("pfKey", v.optString("pfKey"))
             put("nick", nick)
-            put("udid", prev?.optString("udid").orEmpty().ifBlank { ChannelHttp.randomHex(32) })
+            put("udid", prev?.optString("udid").orEmpty().ifBlank { ChannelCrypto.randomHex(32) })
             put("updatedAt", System.currentTimeMillis())
         }
         ChannelStore.saveCredJson(context, gameKey, ChannelType.MYAPP, cred)
@@ -211,12 +212,12 @@ internal object MyAppWeChatChannelProvider {
             sdkVersion = config.sdkVersion,
             uid = openid,
             session = atk,
-            udid = cred.optString("udid").ifBlank { ChannelHttp.randomHex(32) },
+            udid = cred.optString("udid").ifBlank { ChannelCrypto.randomHex(32) },
             nick = cred.optString("nick").ifBlank { openid },
             extraSauth = mapOf(
                 "get_access_token" to "1",
                 "extra_data" to extraData,
-                "realname" to "{\"realname_type\":0,\"age\":22}",
+                "realname" to ChannelSession.REALNAME_ADULT_JSON,
             ),
             diag = diag,
         )

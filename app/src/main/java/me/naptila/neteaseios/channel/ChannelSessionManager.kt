@@ -1,7 +1,9 @@
 package me.naptila.neteaseios.channel
 
 import android.content.Context
+import me.naptila.neteaseios.channel.provider.BaiduChannelProvider
 import me.naptila.neteaseios.channel.provider.BilibiliChannelProvider
+import me.naptila.neteaseios.channel.provider.EwanChannelProvider
 import me.naptila.neteaseios.channel.provider.HonorChannelProvider
 import me.naptila.neteaseios.channel.provider.HuaweiChannelProvider
 import me.naptila.neteaseios.channel.provider.M4399ChannelProvider
@@ -26,6 +28,51 @@ internal object ChannelSessionManager {
         ChannelType.MYAPP -> MyAppWeChatChannelProvider.prepareSession(context, gameKey, config)
         ChannelType.MYAPP_QQ -> MyAppQqChannelProvider.prepareSession(context, gameKey, config)
         ChannelType.UC -> UcChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.BAIDU -> BaiduChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.EWAN -> EwanChannelProvider.prepareSession(context, gameKey, config)
+    }
+
+    fun sendSms(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        mobile: String,
+        countryCode: String = "86",
+    ): Result<Unit> = when (config.channel) {
+        ChannelType.UC -> UcChannelProvider.sendSms(context, gameKey, config, mobile, countryCode)
+        ChannelType.EWAN -> EwanChannelProvider.sendSms(context, gameKey, config, mobile)
+        else -> Result.failure(IllegalStateException("渠道 ${config.channel.displayName} 不支持短信登录"))
+    }
+
+    fun loginBySms(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        mobile: String,
+        smsCode: String,
+        countryCode: String = "86",
+        sessionToken: String? = null,
+        accountId: String? = null,
+    ): SmsLoginResult = when (config.channel) {
+        ChannelType.UC -> UcChannelProvider.loginBySms(
+            context = context,
+            gameKey = gameKey,
+            config = config,
+            mobile = mobile,
+            smsCode = smsCode,
+            countryCode = countryCode,
+            serviceTicket = sessionToken,
+            accountId = accountId,
+        )
+        ChannelType.EWAN -> EwanChannelProvider.loginBySms(
+            context = context,
+            gameKey = gameKey,
+            config = config,
+            mobile = mobile,
+            smsCode = smsCode,
+            multiAccountToken = accountId,
+        )
+        else -> SmsLoginResult.Error("渠道 ${config.channel.displayName} 不支持短信登录")
     }
 
     fun startQr(context: Context, gameKey: String, config: ChannelConfig): QrStartResult = when (config.channel) {

@@ -7,6 +7,7 @@ import me.naptila.neteaseios.channel.ChannelSession
 import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelSubAccount
 import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import org.json.JSONArray
 import org.json.JSONObject
@@ -139,7 +140,7 @@ internal object VivoChannelProvider {
             put("openToken", openToken)
             put("subAccounts", subsJson)
             put("cookies", ChannelHttp.cookiesToJson(cookies))
-            put("udid", prev?.optString("udid").orEmpty().ifBlank { ChannelHttp.randomHex(32) })
+            put("udid", prev?.optString("udid").orEmpty().ifBlank { ChannelCrypto.randomHex(32) })
             put("updatedAt", System.currentTimeMillis())
         }
         ChannelStore.saveCredJson(context, gameKey, ChannelType.VIVO, cred)
@@ -199,7 +200,7 @@ internal object VivoChannelProvider {
         }
         if (openToken.isBlank()) return null
 
-        val udid = cred.optString("udid").ifBlank { ChannelHttp.randomHex(32) }
+        val udid = cred.optString("udid").ifBlank { ChannelCrypto.randomHex(32) }
         return ChannelSession(
             channel = ChannelType.VIVO,
             loginChannel = ChannelType.VIVO.loginChannel,
@@ -211,7 +212,7 @@ internal object VivoChannelProvider {
             nick = cred.optString("nick").ifBlank { subOpenId },
             extraSauth = mapOf(
                 "get_access_token" to "1",
-                "realname" to "{\"realname_type\":0,\"age\":22}",
+                "realname" to ChannelSession.REALNAME_ADULT_JSON,
             ),
             diag = diag,
         )

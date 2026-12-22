@@ -5,6 +5,7 @@ import me.naptila.neteaseios.channel.ChannelConfig
 import me.naptila.neteaseios.channel.ChannelSession
 import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import org.json.JSONObject
 
@@ -34,7 +35,7 @@ internal object MyAppQqChannelProvider {
             put("loginCode", code)
         }.toString()
         val signStr = "POST\n/cmd/QQCodeLogin\njson\nysdk\n$timestamp\n$body"
-        val digest = ChannelHttp.hmacSha256Base64(QQ_CODE_KEY, signStr)
+        val digest = ChannelCrypto.hmacSha256Base64(QQ_CODE_KEY, signStr)
         val resp = ChannelHttp.request(
             urlStr = "https://ysdk.qq.com/cmd/QQCodeLogin?",
             method = "POST",
@@ -71,7 +72,7 @@ internal object MyAppQqChannelProvider {
     ): String {
         val qqAppId = config.get("offer_id")
         val ts = System.currentTimeMillis().toString()
-        val sig = ChannelHttp.md5Hex(ts + SIG_MAGIC)
+        val sig = ChannelCrypto.md5Hex(ts + SIG_MAGIC)
         val query = ChannelHttp.encodeForm(
             mapOf(
                 "channel" to "00000000",
@@ -149,7 +150,7 @@ internal object MyAppQqChannelProvider {
             put("pf", pf)
             put("pfKey", pfKey)
             put("nick", nick)
-            put("udid", prev?.optString("udid").orEmpty().ifBlank { ChannelHttp.randomHex(32) })
+            put("udid", prev?.optString("udid").orEmpty().ifBlank { ChannelCrypto.randomHex(32) })
             put("updatedAt", System.currentTimeMillis())
         }
         ChannelStore.saveCredJson(context, gameKey, ChannelType.MYAPP_QQ, cred)
@@ -180,12 +181,12 @@ internal object MyAppQqChannelProvider {
             sdkVersion = config.sdkVersion,
             uid = openid,
             session = atk,
-            udid = cred.optString("udid").ifBlank { ChannelHttp.randomHex(32) },
+            udid = cred.optString("udid").ifBlank { ChannelCrypto.randomHex(32) },
             nick = cred.optString("nick").ifBlank { openid },
             extraSauth = mapOf(
                 "get_access_token" to "1",
                 "extra_data" to extraData,
-                "realname" to "{\"realname_type\":0,\"age\":22}",
+                "realname" to ChannelSession.REALNAME_ADULT_JSON,
             ),
             diag = "qq_ok",
         )

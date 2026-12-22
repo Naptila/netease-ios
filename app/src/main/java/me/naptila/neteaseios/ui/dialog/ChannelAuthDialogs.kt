@@ -62,10 +62,9 @@ import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
 import me.naptila.neteaseios.channel.GameChannelCatalog
 import me.naptila.neteaseios.channel.QrPollResult
-import me.naptila.neteaseios.channel.UcAccountChoice
-import me.naptila.neteaseios.channel.UcLoginResult
+import me.naptila.neteaseios.channel.SmsAccountChoice
+import me.naptila.neteaseios.channel.SmsLoginResult
 import me.naptila.neteaseios.channel.net.QrBitmapGenerator
-import me.naptila.neteaseios.channel.provider.UcChannelProvider
 
 @Composable
 internal fun QrChannelLoginDialog(
@@ -268,7 +267,8 @@ internal fun QrChannelLoginDialog(
 }
 
 @Composable
-internal fun UcSmsLoginDialog(
+internal fun SmsChannelLoginDialog(
+    channel: ChannelType,
     gameKey: String,
     config: ChannelConfig,
     onDismiss: () -> Unit,
@@ -277,6 +277,8 @@ internal fun UcSmsLoginDialog(
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
+    val showCountryCode = channel == ChannelType.UC
+    val titlePrefix = if (channel == ChannelType.UC) "九游 / UC" else channel.shortName
 
     var countryCode by remember { mutableStateOf("86") }
     var mobile by remember { mutableStateOf("") }
@@ -284,8 +286,8 @@ internal fun UcSmsLoginDialog(
     var countdown by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("") }
-    var pendingTicket by remember { mutableStateOf<String?>(null) }
-    var pendingAccounts by remember { mutableStateOf<List<UcAccountChoice>>(emptyList()) }
+    var pendingSessionToken by remember { mutableStateOf<String?>(null) }
+    var pendingAccounts by remember { mutableStateOf<List<SmsAccountChoice>>(emptyList()) }
 
     LaunchedEffect(countdown) {
         if (countdown > 0) {
@@ -315,7 +317,7 @@ internal fun UcSmsLoginDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "九游 / UC 短信验证码登录",
+                    text = "$titlePrefix 短信验证码登录",
                     style = MaterialTheme.typography.titleMedium,
                     color = scheme.onSurface,
                 )
@@ -325,17 +327,19 @@ internal fun UcSmsLoginDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedTextField(
-                            value = countryCode,
-                            onValueChange = { countryCode = it.take(4) },
-                            label = { Text("区号") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.width(80.dp),
-                        )
+                        if (showCountryCode) {
+                            OutlinedTextField(
+                                value = countryCode,
+                                onValueChange = { countryCode = it.take(4) },
+                                label = { Text("区号") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.width(80.dp),
+                            )
+                        }
                         OutlinedTextField(
                             value = mobile,
-                            onValueChange = { mobile = it.trim() },
+                            onValueChange = { mobile = it.trim().take(20) },
                             label = { Text("手机号") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
@@ -363,7 +367,7 @@ internal fun UcSmsLoginDialog(
                                 statusText = "正在发送验证码…"
                                 scope.launch {
                                     val res = withContext(Dispatchers.IO) {
-                                        UcChannelProvider.sendSms(context, gameKey, config, mobile, countryCode)
+                                        ChannelSessionManager.sendSms(context, gameKey, config, mobile, countryCode)
                                     }
                                     busy = false
                                     res.onSuccess {
@@ -389,18 +393,25 @@ internal fun UcSmsLoginDialog(
                             statusText = "正在登录…"
                             scope.launch {
                                 val res = withContext(Dispatchers.IO) {
-                                    UcChannelProvider.loginBySms(context, gameKey, config, mobile, smsCode, countryCode)
+                                    ChannelSessionManager.loginBySms(
+                                        context = context,
+                                        gameKey = gameKey,
+                                        config = config,
+                                        mobile = mobile,
+                                        smsCode = smsCode,
+                                        countryCode = countryCode,
+                                    )
                                 }
                                 busy = false
                                 when (res) {
-                                    is UcLoginResult.Success -> onSuccess(res.nick)
-                                    is UcLoginResult.NeedSelectAccount -> {
+                                    is SmsLoginResult.Success -> onSuccess(res.nick)
+                                    is SmsLoginResult.NeedSelectAccount -> {
                                         mobile = res.mobile
-                                        pendingTicket = res.serviceTicket
+                                        pendingSessionToken = res.sessionToken
                                         pendingAccounts = res.accounts
-                                        statusText = "该手机号下有多个九游账号，请选择一个"
+                                        statusText = "该手机号下有多个${channel.shortName}账号，请选择一个"
                                     }
-                                    is UcLoginResult.Error -> statusText = res.message
+                                    is SmsLoginResult.Error -> statusText = res.message
                                 }
                             }
                         },
@@ -408,11 +419,11 @@ internal fun UcSmsLoginDialog(
                         shape = RoundedCornerShape(13.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("登录九游账号")
+                        Text("登录${channel.shortName}账号")
                     }
                 } else {
                     Text(
-                        text = "请选择要绑定的九游子账号：",
+                        text = "请选择要登录的${channel.shortName}账号：",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -433,22 +444,22 @@ internal fun UcSmsLoginDialog(
                                         statusText = "正在登录 ${acct.label}…"
                                         scope.launch {
                                             val res = withContext(Dispatchers.IO) {
-                                                UcChannelProvider.loginBySms(
+                                                ChannelSessionManager.loginBySms(
                                                     context = context,
                                                     gameKey = gameKey,
                                                     config = config,
                                                     mobile = mobile,
                                                     smsCode = smsCode,
                                                     countryCode = countryCode,
-                                                    serviceTicket = pendingTicket,
-                                                    accountId = acct.accountId,
+                                                    sessionToken = pendingSessionToken,
+                                                    accountId = acct.id,
                                                 )
                                             }
                                             busy = false
                                             when (res) {
-                                                is UcLoginResult.Success -> onSuccess(res.nick)
-                                                is UcLoginResult.Error -> statusText = res.message
-                                                is UcLoginResult.NeedSelectAccount -> Unit
+                                                is SmsLoginResult.Success -> onSuccess(res.nick)
+                                                is SmsLoginResult.Error -> statusText = res.message
+                                                is SmsLoginResult.NeedSelectAccount -> Unit
                                             }
                                         }
                                     },

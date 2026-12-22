@@ -1,10 +1,10 @@
 {
-  "version": "2.1.1",
+  "version": "2.1.2",
   "min_app_version": "2.1.0",
-  "config_version": 5,
-  "updated_at": "2026-12-21",
-  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.1.1.apk",
-  "changelog": "- 新增华为 HMS 6.13+ OpenID 鉴权支持，修复《实况足球》华为渠道服登录\n- 同步补齐《阴阳师》华为渠道服迁移过渡态鉴权参数\n- 若仍在使用 v2.1.0 以下版本，请更新至此版本以兼容最新云端渠道配置",
+  "config_version": 6,
+  "updated_at": "2026-12-22",
+  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.1.2.apk",
+  "changelog": "- 新增「百度渠道服」（内置网页登录与自动续期）与「一号玩家渠道服」（短信验证码登录、多账号选择与自动续期），首批适配《第五人格》\n- 优化第三方渠道实名状态透传，减少部分渠道登录后的异常实名拦截\n- 整理统一各渠道加解密与网络请求基础组件，提升代码维护性与稳定性",
   "games": {
     "ba2": {
       "package": "com.netease.ms",
@@ -632,6 +632,32 @@
         "oppo": {
           "package_name": "com.netease.dwrg.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "baidu": {
+          "bd_app_id": "23174487",
+          "bd_app_key": "ZzzCIGBGAtuOY8OG84kG2l2U",
+          "gp_app_id": "115500",
+          "gp_app_key": "H3AJ2KYPBXD1USDH",
+          "gp_pid": 7169,
+          "package_name": "com.netease.dwrg.g.baidu",
+          "version_name": "2026.1105.2156",
+          "version_code": 263092156,
+          "sdk_version": "4.7.1.1"
+        },
+        "iaround": {
+          "super_app_id": "11126",
+          "super_sign_key": "J68m97DxWk2gB3Vn",
+          "super_packet_id": "10001",
+          "cw_packet_id": "180030",
+          "channel_id": "1000",
+          "bai": "1011198",
+          "bci": "31000",
+          "sst": "1",
+          "app_name": "第五人格",
+          "package_name": "com.netease.dwrg.ewan",
+          "version_name": "2026.1105.2156",
+          "version_code": 263092156,
+          "sdk_version": "5.1.1"
         }
       }
     },

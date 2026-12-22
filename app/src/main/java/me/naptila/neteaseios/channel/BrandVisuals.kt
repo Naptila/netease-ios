@@ -42,6 +42,8 @@ internal object BrandVisuals {
         ChannelType.MYAPP -> BrandVisual(R.drawable.ic_brand_wechat, false, 0xFF07C160.toInt(), 0xFF4ADE80.toInt(), 7)
         ChannelType.MYAPP_QQ -> BrandVisual(R.drawable.ic_brand_qq, false, 0xFF0EA5E9.toInt(), 0xFF38BDF8.toInt(), 7)
         ChannelType.UC -> BrandVisual(R.drawable.ic_brand_uc, true, 0xFFEA580C.toInt(), 0xFFFB923C.toInt(), 0)
+        ChannelType.BAIDU -> BrandVisual(R.drawable.ic_brand_baidu, false, 0xFF2932E1.toInt(), 0xFF60A5FA.toInt(), 6)
+        ChannelType.EWAN -> BrandVisual(R.drawable.ic_brand_ewan, true, 0xFFCA8A04.toInt(), 0xFFFACC15.toInt(), 0)
     }
 
     fun forMode(mode: ProxyTargetMode): BrandVisual = when (mode) {

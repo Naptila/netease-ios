@@ -6,8 +6,9 @@ import me.naptila.neteaseios.channel.ChannelConfig
 import me.naptila.neteaseios.channel.ChannelSession
 import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
-import me.naptila.neteaseios.channel.UcAccountChoice
-import me.naptila.neteaseios.channel.UcLoginResult
+import me.naptila.neteaseios.channel.SmsAccountChoice
+import me.naptila.neteaseios.channel.SmsLoginResult
+import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
@@ -34,8 +35,8 @@ internal object UcChannelProvider {
             return prev
         }
         val dev = JSONObject().apply {
-            put("androidId", prev.optString("androidId").ifBlank { ChannelHttp.randomHex(16) })
-            put("utdid", prev.optString("utdid").ifBlank { ChannelHttp.randomHex(24) })
+            put("androidId", prev.optString("androidId").ifBlank { ChannelCrypto.randomHex(16) })
+            put("utdid", prev.optString("utdid").ifBlank { ChannelCrypto.randomHex(24) })
             put("csid", prev.optString("csid").ifBlank { UUID.randomUUID().toString() })
             put("firstInstallTime", prev.optLong("firstInstallTime", System.currentTimeMillis()))
             put("rsaVer", prev.optInt("rsaVer", INIT_RSA_VER))
@@ -49,7 +50,7 @@ internal object UcChannelProvider {
 
     private fun buildClientData(dev: JSONObject): JSONObject {
         fun md5Upper(s: String): String =
-            ChannelHttp.md5Hex(s.ifEmpty { "ffffffffffffffff" }).uppercase(Locale.US)
+            ChannelCrypto.md5Hex(s.ifEmpty { "ffffffffffffffff" }).uppercase(Locale.US)
         val mikasa = md5Upper("")
         val sola = md5Upper("")
         val ackerman = md5Upper(dev.optString("androidId"))
@@ -117,8 +118,8 @@ internal object UcChannelProvider {
 
     private fun callApi(config: ChannelConfig, dev: JSONObject, service: String, data: JSONObject): JSONObject {
         val pubB64 = dev.optString("rsaPubKeyB64").ifBlank { INIT_RSA_PUB_KEY_B64 }
-        val aesKey = ChannelHttp.randomBytes(16)
-        val aesIv = ChannelHttp.randomBytes(16)
+        val aesKey = ChannelCrypto.randomBytes(16)
+        val aesIv = ChannelCrypto.randomBytes(16)
         val body = JSONObject().apply {
             put("id", System.currentTimeMillis())
             put("service", service)
@@ -128,9 +129,9 @@ internal object UcChannelProvider {
         }
         val plainBytes = body.toString().toByteArray(StandardCharsets.UTF_8)
         val encPayload = JSONObject().apply {
-            put("k", Base64.encodeToString(ChannelHttp.rsaPkcs1v15Encrypt(aesKey, pubB64), Base64.NO_WRAP))
-            put("i", Base64.encodeToString(ChannelHttp.rsaPkcs1v15Encrypt(aesIv, pubB64), Base64.NO_WRAP))
-            put("d", Base64.encodeToString(ChannelHttp.aes128CbcEncrypt(plainBytes, aesKey, aesIv), Base64.NO_WRAP))
+            put("k", Base64.encodeToString(ChannelCrypto.rsaPkcs1v15Encrypt(aesKey, pubB64), Base64.NO_WRAP))
+            put("i", Base64.encodeToString(ChannelCrypto.rsaPkcs1v15Encrypt(aesIv, pubB64), Base64.NO_WRAP))
+            put("d", Base64.encodeToString(ChannelCrypto.aes128CbcEncrypt(plainBytes, aesKey, aesIv), Base64.NO_WRAP))
             put("v", dev.optInt("rsaVer", INIT_RSA_VER))
         }
         val host = hostMap[service] ?: DEFAULT_HOST
@@ -152,7 +153,7 @@ internal object UcChannelProvider {
         if (encD.isBlank()) {
             return JSONObject().put("code", code).put("state", JSONObject())
         }
-        val decBytes = ChannelHttp.aes128CbcDecrypt(Base64.decode(encD, Base64.DEFAULT), aesKey, aesIv)
+        val decBytes = ChannelCrypto.aes128CbcDecrypt(Base64.decode(encD, Base64.DEFAULT), aesKey, aesIv)
         val result = JSONObject(String(decBytes, StandardCharsets.UTF_8))
         result.put("code", code)
         return result
@@ -173,7 +174,7 @@ internal object UcChannelProvider {
                     val b64 = secKey.substring(bar + 1)
                     if (ver != null && b64.isNotBlank()) {
                         // Validate key before saving
-                        ChannelHttp.rsaPkcs1v15Encrypt(ByteArray(16), b64)
+                        ChannelCrypto.rsaPkcs1v15Encrypt(ByteArray(16), b64)
                         dev.put("rsaVer", ver)
                         dev.put("rsaPubKeyB64", b64)
                     }
@@ -230,12 +231,12 @@ internal object UcChannelProvider {
         countryCode: String = "86",
         serviceTicket: String? = null,
         accountId: String? = null,
-    ): UcLoginResult = runCatching {
+    ): SmsLoginResult = runCatching {
         val m = mobile.trim()
         val code = smsCode.trim()
         val cc = countryCode.trim().ifBlank { "86" }
         if (m.isEmpty() || code.isEmpty()) {
-            return UcLoginResult.Error("请输入手机号和验证码")
+            return SmsLoginResult.Error("请输入手机号和验证码")
         }
         val dev = initConfig(context, gameKey, config, force = false)
         val reqData = JSONObject().apply {
@@ -252,7 +253,7 @@ internal object UcChannelProvider {
         if (sc == 214) {
             val d = res.optJSONObject("data") ?: JSONObject()
             val rawList = d.optJSONArray("accountList")
-            val accounts = ArrayList<UcAccountChoice>()
+            val accounts = ArrayList<SmsAccountChoice>()
             if (rawList != null) {
                 for (i in 0 until rawList.length()) {
                     val a = rawList.optJSONObject(i) ?: continue
@@ -266,12 +267,12 @@ internal object UcChannelProvider {
                         rem.isNotEmpty() -> rem
                         else -> "账号 ${i + 1}"
                     }
-                    accounts.add(UcAccountChoice(aid, label))
+                    accounts.add(SmsAccountChoice(aid, label))
                 }
             }
-            return UcLoginResult.NeedSelectAccount(
+            return SmsLoginResult.NeedSelectAccount(
                 mobile = d.optString("mobile").ifBlank { m },
-                serviceTicket = d.optString("serviceTicket"),
+                sessionToken = d.optString("serviceTicket"),
                 accounts = accounts,
             )
         }
@@ -280,7 +281,7 @@ internal object UcChannelProvider {
             val sid = d.optString("sid").trim()
             val aid = d.optString("accountId").ifBlank { d.optString("ucid") }.trim()
             if (sid.isBlank() || aid.isBlank()) {
-                return UcLoginResult.Error("九游未返回有效 sid 或 accountId")
+                return SmsLoginResult.Error("九游未返回有效 sid 或 accountId")
             }
             val timeout = d.optLong("timeout", 86400L)
             val nick = d.optString("nickName")
@@ -296,11 +297,11 @@ internal object UcChannelProvider {
                 put("updatedAt", System.currentTimeMillis())
             }
             ChannelStore.saveCredJson(context, gameKey, ChannelType.UC, cred)
-            return UcLoginResult.Success(nick)
+            return SmsLoginResult.Success(nick)
         }
-        UcLoginResult.Error(st?.optString("msg").orEmpty().ifBlank { "登录失败 (code=$sc)" })
+        SmsLoginResult.Error(st?.optString("msg").orEmpty().ifBlank { "登录失败 (code=$sc)" })
     }.getOrElse { err ->
-        UcLoginResult.Error(err.message ?: "请求异常")
+        SmsLoginResult.Error(err.message ?: "请求异常")
     }
 
     fun prepareSession(context: Context, gameKey: String, config: ChannelConfig): ChannelSession? {
@@ -351,7 +352,7 @@ internal object UcChannelProvider {
             nick = cred.optString("nick").ifBlank { aid },
             extraSauth = mapOf(
                 "get_access_token" to "1",
-                "realname" to "{\"realname_type\":0,\"age\":22}",
+                "realname" to ChannelSession.REALNAME_ADULT_JSON,
             ),
             diag = diag,
         )

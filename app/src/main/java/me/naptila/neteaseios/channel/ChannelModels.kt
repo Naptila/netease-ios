@@ -89,6 +89,22 @@ internal enum class ChannelType(
         shortName = "九游",
         description = "手机号短信验证码登录，支持多账号选择与自动续期",
         authKind = ChannelAuthKind.SMS,
+    ),
+    BAIDU(
+        id = "baidu",
+        loginChannel = "guopan",
+        displayName = "百度渠道服",
+        shortName = "百度",
+        description = "内置网页登录百度账号并自动续期",
+        authKind = ChannelAuthKind.WEBVIEW,
+    ),
+    EWAN(
+        id = "iaround",
+        loginChannel = "iaround",
+        displayName = "一号玩家渠道服",
+        shortName = "一号玩家",
+        description = "手机号短信验证码登录，支持多账号选择与自动续期",
+        authKind = ChannelAuthKind.SMS,
     );
 
     val catalogKey: String
@@ -126,6 +142,16 @@ internal data class ChannelConfig(
         ChannelType.MYAPP -> get("wx_app_id").isNotBlank() && get("offer_id").isNotBlank()
         ChannelType.MYAPP_QQ -> get("offer_id").isNotBlank()
         ChannelType.UC -> getInt("uc_game_id") > 0
+        ChannelType.BAIDU ->
+            get("bd_app_id").toLongOrNull() != null &&
+                get("bd_app_key").isNotBlank() &&
+                get("gp_app_id").isNotBlank() &&
+                get("gp_app_key").length == 16 &&
+                getInt("gp_pid") > 0
+        ChannelType.EWAN ->
+            get("super_app_id").isNotBlank() &&
+                get("super_sign_key").isNotBlank() &&
+                get("package_name").isNotBlank()
     }
 
     fun toJson(): JSONObject {
@@ -206,6 +232,29 @@ internal data class ChannelConfig(
                 "version_name" to "渠道 Version Name",
                 "sdk_version" to "SDK 版本 (默认 9.7.12.0)",
             )
+            ChannelType.BAIDU -> listOf(
+                "bd_app_id" to "百度 App ID (数字)",
+                "bd_app_key" to "百度 App Key",
+                "gp_app_id" to "联运 App ID",
+                "gp_app_key" to "联运 16 位 App Key",
+                "gp_pid" to "联运 PID (数字)",
+                "package_name" to "渠道包名",
+                "sdk_version" to "SDK 版本 (默认 4.7.1.1)",
+            )
+            ChannelType.EWAN -> listOf(
+                "super_app_id" to "SuperSDK App ID (如 11126)",
+                "super_sign_key" to "SuperSDK Sign Key",
+                "super_packet_id" to "SuperSDK Packet ID (默认 10001)",
+                "cw_packet_id" to "一号玩家 Packet ID (如 180030)",
+                "channel_id" to "渠道 ID (默认 1000)",
+                "bai" to "bai 参数 (如 1011198)",
+                "bci" to "bci 参数 (如 31000)",
+                "sst" to "sst 参数 (默认 1)",
+                "package_name" to "渠道包名 (如 com.netease.dwrg.ewan)",
+                "version_name" to "渠道 Version Name",
+                "version_code" to "渠道 Version Code",
+                "sdk_version" to "SDK 版本 (默认 5.1.1)",
+            )
         }
 
         fun defaultSdkVersion(channel: ChannelType): String = when (channel) {
@@ -217,6 +266,8 @@ internal data class ChannelConfig(
             ChannelType.OPPO -> "6070105"
             ChannelType.MYAPP, ChannelType.MYAPP_QQ -> "2.2.2"
             ChannelType.UC -> "9.7.12.0"
+            ChannelType.BAIDU -> "4.7.1.1"
+            ChannelType.EWAN -> "5.1.1"
         }
 
         fun fromJson(channel: ChannelType, obj: JSONObject, isCustom: Boolean): ChannelConfig {
@@ -252,15 +303,20 @@ internal data class ChannelSession(
     val nick: String,
     val extraSauth: Map<String, String> = emptyMap(),
     val diag: String = "",
-)
+) {
+    companion object {
+        const val REALNAME_ADULT_JSON = "{\"realname_type\":0,\"age\":22}"
+        const val REALNAME_DURATION_JSON = "{\"realname_type\":0,\"duration\":0}"
+    }
+}
 
 internal data class ChannelSubAccount(
     val id: String,
     val label: String,
 )
 
-internal data class UcAccountChoice(
-    val accountId: String,
+internal data class SmsAccountChoice(
+    val id: String,
     val label: String,
 )
 
@@ -300,12 +356,12 @@ internal sealed interface QrPollResult {
     data class Error(val message: String) : QrPollResult
 }
 
-internal sealed interface UcLoginResult {
-    data class Success(val nick: String) : UcLoginResult
+internal sealed interface SmsLoginResult {
+    data class Success(val nick: String) : SmsLoginResult
     data class NeedSelectAccount(
         val mobile: String,
-        val serviceTicket: String,
-        val accounts: List<UcAccountChoice>,
-    ) : UcLoginResult
-    data class Error(val message: String) : UcLoginResult
+        val sessionToken: String,
+        val accounts: List<SmsAccountChoice>,
+    ) : SmsLoginResult
+    data class Error(val message: String) : SmsLoginResult
 }

@@ -473,7 +473,7 @@ internal class MpayProxyServer(context: Context) {
             put("display_username", session.nick)
             put("nickname", session.nick)
             put("need_mask", false)
-            put("realname_status", 1)
+            put("realname_status", 2)
             put("realname_verify_status", 2)
             put("need_aas", false)
             put("mobile_bind_status", 0)

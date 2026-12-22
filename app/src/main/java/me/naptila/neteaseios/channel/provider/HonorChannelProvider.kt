@@ -7,6 +7,7 @@ import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
 import me.naptila.neteaseios.channel.QrPollResult
 import me.naptila.neteaseios.channel.QrStartResult
+import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import me.naptila.neteaseios.channel.net.HttpResp
 import org.json.JSONObject
@@ -46,14 +47,14 @@ internal object HonorChannelProvider {
 
     private val pending = ConcurrentHashMap<String, PendingHonor>()
 
-    private fun ctrId(): String = "${System.currentTimeMillis()}${ChannelHttp.randomDigits(19)}"
+    private fun ctrId(): String = "${System.currentTimeMillis()}${ChannelCrypto.randomDigits(19)}"
 
     private fun ensureDevice(context: Context, gameKey: String): JSONObject {
         val prev = ChannelStore.loadDeviceJson(context, gameKey, "honor")
         if (prev.optString("accountDeviceId").isNotBlank()) return prev
         val dev = JSONObject().apply {
             put("accountDeviceId", UUID.randomUUID().toString())
-            put("deviceId", ChannelHttp.randomHex(64))
+            put("deviceId", ChannelCrypto.randomHex(64))
             put("brand", "HONOR")
             put("manufacturer", "HONOR")
             put("phoneType", "PGT-AN10")
@@ -133,7 +134,7 @@ internal object HonorChannelProvider {
         val pkg = config.get("package_name")
         val appId = config.get("app_id")
         val siteId = cred.optString("siteId", "1").ifBlank { "1" }
-        val transformed = st.substring(0, 20) + ChannelHttp.sha256Hex("$st:$pkg")
+        val transformed = st.substring(0, 20) + ChannelCrypto.sha256Hex("$st:$pkg")
         val (resp, _) = accountPost(
             site = siteId,
             svcIdx = 2,
@@ -390,7 +391,7 @@ internal object HonorChannelProvider {
             nick = nick.ifBlank { openId },
             extraSauth = mapOf(
                 "get_access_token" to "1",
-                "realname" to "{\"realname_type\":0,\"duration\":0}",
+                "realname" to ChannelSession.REALNAME_DURATION_JSON,
             ),
             diag = diag,
         )

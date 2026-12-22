@@ -7,6 +7,7 @@ import me.naptila.neteaseios.channel.ChannelConfig
 import me.naptila.neteaseios.channel.ChannelSession
 import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import org.json.JSONArray
 import org.json.JSONObject
@@ -67,7 +68,7 @@ internal object OppoChannelProvider {
         val guidUuid = prev.optString("guidUuid").ifBlank { UUID.randomUUID().toString().replace("-", "") }
         val vaid = prev.optString("vaid").takeIf { it.matches(Regex("^\\d{8}[0-9a-f]{32}$")) }
             ?: (SimpleDateFormat("yyMMddHH", Locale.US).format(Date()) + guidUuid.take(32))
-        val udid = prev.optString("udid").ifBlank { ChannelHttp.randomHex(32) }
+        val udid = prev.optString("udid").ifBlank { ChannelCrypto.randomHex(32) }
         val devId = deviceIdOverride.ifBlank { prev.optString("deviceId") }
 
         if (prev.optString("guidUuid").isBlank() || prev.optString("vaid").isBlank() || devId != prev.optString("deviceId")) {
@@ -363,7 +364,7 @@ internal object OppoChannelProvider {
         parts.sortBy { it.lowercase(Locale.US) }
         val src = parts.joinToString("")
         val withKey = if (src.isEmpty() || src.endsWith("&")) "${src}key=$BIZK_SECRET" else "$src&key=$BIZK_SECRET"
-        return ChannelHttp.md5Hex(withKey)
+        return ChannelCrypto.md5Hex(withKey)
     }
 
     private fun postPlainOpenAccount(
@@ -509,7 +510,7 @@ internal object OppoChannelProvider {
         val path = uri.rawPath.orEmpty()
         val query = uri.rawQuery.orEmpty()
         val prefix = "$SIGN2_OAK$SIGN2_SALT$ocs$tMs$deviceIdHdr$path$query"
-        val sign = ChannelHttp.md5Hex("$prefix${prefix.length}$RSA_BLOB_STORENEW")
+        val sign = ChannelCrypto.md5Hex("$prefix${prefix.length}$RSA_BLOB_STORENEW")
 
         return linkedMapOf(
             "Accept" to "application/x-protostuff; charset=UTF-8",

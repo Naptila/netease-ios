@@ -6,6 +6,7 @@ import me.naptila.neteaseios.channel.ChannelConfig
 import me.naptila.neteaseios.channel.ChannelSession
 import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -21,8 +22,8 @@ internal object M4399ChannelProvider {
 
     private fun buildUdid(): String {
         val ts = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(Date())
-        val prefix = ts + ChannelHttp.md5Hex(ChannelHttp.randomHex(32)) + "00"
-        return prefix + ChannelHttp.md5Hex("cn.m4399.uuid$prefix").take(14)
+        val prefix = ts + ChannelCrypto.md5Hex(ChannelCrypto.randomHex(32)) + "00"
+        return prefix + ChannelCrypto.md5Hex("cn.m4399.uuid$prefix").take(14)
     }
 
     private fun ensureDevice(context: Context, gameKey: String, config: ChannelConfig, uid: String): JSONObject {
@@ -194,7 +195,7 @@ internal object M4399ChannelProvider {
             nick = nick,
             extraSauth = mapOf(
                 "get_access_token" to "1",
-                "realname" to "{\"realname_type\":0,\"age\":22}",
+                "realname" to ChannelSession.REALNAME_ADULT_JSON,
             ),
             diag = diag,
         )
