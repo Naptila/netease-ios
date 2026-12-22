@@ -1,7 +1,7 @@
 {
   "version": "2.1.2",
   "min_app_version": "2.1.0",
-  "config_version": 6,
+  "config_version": 7,
   "updated_at": "2026-12-22",
   "mirror_url": "https://dl.naptila.cc/netease-ios-v2.1.2.apk",
   "changelog": "- 新增「百度渠道服」（内置网页登录与自动续期）与「一号玩家渠道服」（短信验证码登录、多账号选择与自动续期），首批适配《第五人格》\n- 优化第三方渠道实名状态透传，减少部分渠道登录后的异常实名拦截\n- 整理统一各渠道加解密与网络请求基础组件，提升代码维护性与稳定性",
@@ -653,10 +653,7 @@
           "bai": "1011198",
           "bci": "31000",
           "sst": "1",
-          "app_name": "第五人格",
           "package_name": "com.netease.dwrg.ewan",
-          "version_name": "2026.1105.2156",
-          "version_code": 263092156,
           "sdk_version": "5.1.1"
         }
       }

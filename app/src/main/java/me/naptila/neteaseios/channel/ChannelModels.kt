@@ -251,8 +251,6 @@ internal data class ChannelConfig(
                 "bci" to "bci 参数 (如 31000)",
                 "sst" to "sst 参数 (默认 1)",
                 "package_name" to "渠道包名 (如 com.netease.dwrg.ewan)",
-                "version_name" to "渠道 Version Name",
-                "version_code" to "渠道 Version Code",
                 "sdk_version" to "SDK 版本 (默认 5.1.1)",
             )
         }
