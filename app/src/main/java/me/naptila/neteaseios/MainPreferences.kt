@@ -15,6 +15,18 @@ internal object MainPreferences {
     private const val KEY_PROXY_QR_PERSIST = "proxy_qr_persist"
     private const val KEY_SELECTED_PACKAGE = "selected_package"
     private const val KEY_SELECTED_NAME = "selected_name"
+    private const val KEY_SECURITY_NOTICE_ACK_VERSION = "security_notice_ack_version"
+    private const val CURRENT_SECURITY_NOTICE_VERSION = 1
+
+    fun isSecurityNoticeAccepted(context: Context): Boolean =
+        MpayBridgeSession.prefs(context)
+            .getInt(KEY_SECURITY_NOTICE_ACK_VERSION, 0) >= CURRENT_SECURITY_NOTICE_VERSION
+
+    fun markSecurityNoticeAccepted(context: Context) {
+        MpayBridgeSession.prefs(context).edit()
+            .putInt(KEY_SECURITY_NOTICE_ACK_VERSION, CURRENT_SECURITY_NOTICE_VERSION)
+            .apply()
+    }
 
     fun loadEngineTab(context: Context): BridgeEngineTab =
         when (MpayBridgeSession.prefs(context).getString(KEY_ENGINE_TAB, null)) {

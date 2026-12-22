@@ -35,6 +35,7 @@ import me.naptila.neteaseios.ui.theme.NeteaseiosTheme
 class MainActivity : ComponentActivity() {
 
     private var uiState by mutableStateOf(BridgeUiState())
+    private var showSecurityNotice by mutableStateOf(false)
 
     private lateinit var classicController: ClassicBridgeController
     private lateinit var proxyController: ProxyChannelController
@@ -91,6 +92,7 @@ class MainActivity : ComponentActivity() {
         )
 
         MpayBridgeSession.cleanup(this)
+        showSecurityNotice = !MainPreferences.isSecurityNoticeAccepted(this)
         val savedGame = MainPreferences.loadSelectedGameSpec(this)
             ?.let { GameTarget.inspect(this, it, loadIcon = true) }
 
@@ -159,10 +161,15 @@ class MainActivity : ComponentActivity() {
                 )
 
                 MainModalDialogs(
+                    showSecurityNotice = showSecurityNotice,
                     qrDialog = proxyController.activeQrDialog,
                     smsDialog = proxyController.activeSmsDialog,
                     configEditor = proxyController.activeConfigEditor,
                     appUpdateOffer = proxyController.appUpdateOffer,
+                    onAcknowledgeSecurityNotice = {
+                        MainPreferences.markSecurityNoticeAccepted(this@MainActivity)
+                        showSecurityNotice = false
+                    },
                     onDismissQr = { proxyController.activeQrDialog = null },
                     onOpenQrSameDeviceWeb = proxyController::openQrSameDeviceWeb,
                     onQrSuccess = { channel, nick ->

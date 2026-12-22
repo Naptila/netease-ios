@@ -62,7 +62,7 @@ Guidelines for AI coding agents working on `netease-ios`.
       - `ProxyDebugCard.kt` - Debug-gated deeplink override and live proxy log card.
       - `ClassicBridgeCard.kt` - Classic Mode `PrepareIosCard` and transport/compatibility toggle controls.
     - `dialog/` - Width-capped modal dialogs:
-      - `MainDialogs.kt` - Modal dialog host (`MainModalDialogs`) and app update dialog.
+      - `MainDialogs.kt` - Modal dialog host (`MainModalDialogs`), first-launch anti-theft security notice dialog (`SecurityNoticeDialog`), and app update dialog.
       - `ChannelAuthDialogs.kt` - Scrollable QR login dialog, unified SMS + multi-account dialog (UC / Ewan), and debug-only channel config editor dialog.
       - `InstalledAppPickerDialog.kt` - Installed app picker dialog and `AsyncGameAppAvatar`.
     - `theme/` - Material 3 light/dark color schemes and typography.

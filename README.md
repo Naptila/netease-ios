@@ -5,6 +5,12 @@
   <p>一款面向 Android 设备的网易官服游戏登录助手，支持在原版网易官服客户端中登录 <strong>iOS 官服</strong>、<strong>安卓官服</strong> 以及 <strong>第三方安卓渠道服</strong>（4399、B 站、华为、荣耀、VIVO、OPPO、应用宝微信/QQ、九游、百度、一号玩家），全程免 Root、免修改游戏安装包。</p>
 </div>
 
+> [!WARNING]
+> **防盗号安全提醒：谨防二次分发与盗版安装包**
+> - 本项目完全**免费开源**（GPL-3.0），从未授权任何个人或第三方付费售卖；唯一官方发布渠道为本仓库 [GitHub Releases](https://github.com/Naptila/netease-ios/releases/latest) 及官方镜像站 `https://dl.naptila.cc/`。
+> - 请勿从贴吧、闲鱼、QQ 群、网盘、第三方应用站或陌生人处下载所谓「搬运版 / 整合版 / 付费版」——二次打包的安装包极易被植入恶意代码，窃取您的游戏账号、渠道登录凭据或短信验证码。
+> - 安装前请核对应用包名为 `me.naptila.neteaseios`，切勿在来源不明的版本中登录任何账号。
+
 ---
 
 ## 使用前准备
