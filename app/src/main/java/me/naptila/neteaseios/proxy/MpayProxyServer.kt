@@ -246,16 +246,17 @@ internal class MpayProxyServer(context: Context) {
                     put("uuid", uuid)
                     put("valid", 1)
                 }
+                val effectiveLoginChannel = armedConfig.effectiveLoginChannel()
                 val loginInfo = JSONObject().apply {
-                    put("login_channel", armedChannel.loginChannel)
+                    put("login_channel", effectiveLoginChannel)
                     put("src_client_type", 1)
-                    put("code", "bridge_${armedChannel.loginChannel}_$uuid")
+                    put("code", "bridge_${effectiveLoginChannel}_$uuid")
                 }
                 val resp = JSONObject().apply {
                     put("qrcode", qrcode)
                     put("login_info", loginInfo)
                 }
-                ProxyLog.add("<< 拦截 qrcode/query -> status=2 (${armedChannel.loginChannel})")
+                ProxyLog.add("<< 拦截 qrcode/query -> status=2 ($effectiveLoginChannel)")
                 writeJson(out, 200, resp.toString())
                 return
             }

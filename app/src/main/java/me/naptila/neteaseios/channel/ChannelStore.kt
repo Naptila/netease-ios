@@ -51,7 +51,8 @@ internal object ChannelStore {
         ChannelType.BAIDU -> cred.optString("gpUin").isNotBlank() && cred.optString("gpToken").isNotBlank()
         ChannelType.EWAN -> cred.optString("openId").isNotBlank() &&
             (cred.optString("signToken").isNotBlank() || cred.optString("token").isNotBlank())
-        ChannelType.M233 -> cred.optString("gpUin").isNotBlank() && cred.optString("gpToken").isNotBlank()
+        ChannelType.M233 -> (cred.optString("gpUin").isNotBlank() && cred.optString("gpToken").isNotBlank()) ||
+            (cred.optString("m233Uuid").isNotBlank() && cred.optString("m233SessionId").isNotBlank())
         ChannelType.GUOPAN -> cred.optString("uin").isNotBlank() && cred.optString("token").isNotBlank()
     }
 

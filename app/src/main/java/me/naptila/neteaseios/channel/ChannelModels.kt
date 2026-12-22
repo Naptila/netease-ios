@@ -148,6 +148,19 @@ internal data class ChannelConfig(
             else -> default
         }
 
+    fun hasGuopanBridgeParams(): Boolean =
+        get("gp_app_id").isNotBlank() &&
+            get("gp_app_key").length == 16 &&
+            getInt("gp_pid") > 0
+
+    fun effectiveLoginChannel(): String = get("login_channel").ifBlank {
+        if (channel == ChannelType.M233 && !hasGuopanBridgeParams()) {
+            "233leyuan"
+        } else {
+            channel.loginChannel
+        }
+    }
+
     fun isConfigured(): Boolean = when (channel) {
         ChannelType.M4399 -> get("game_key").isNotBlank() && get("package_name").isNotBlank()
         ChannelType.BILIBILI -> get("bili_game_id").isNotBlank() && get("app_key").isNotBlank()
@@ -168,12 +181,13 @@ internal data class ChannelConfig(
             get("super_app_id").isNotBlank() &&
                 get("super_sign_key").isNotBlank() &&
                 get("package_name").isNotBlank()
-        ChannelType.M233 ->
-            get("app_key").isNotBlank() &&
-                get("gp_app_id").isNotBlank() &&
-                get("gp_app_key").length == 16 &&
-                getInt("gp_pid") > 0 &&
-                get("package_name").isNotBlank()
+        ChannelType.M233 -> {
+            val hasBase = get("app_key").isNotBlank() && get("package_name").isNotBlank()
+            val hasAnyGp = get("gp_app_id").isNotBlank() ||
+                get("gp_app_key").isNotBlank() ||
+                getInt("gp_pid") > 0
+            hasBase && (!hasAnyGp || hasGuopanBridgeParams())
+        }
         ChannelType.GUOPAN ->
             get("app_id").isNotBlank() &&
                 get("app_key").length == 16
@@ -279,13 +293,15 @@ internal data class ChannelConfig(
                 "sdk_version" to "SDK 版本 (默认 5.1.1)",
             )
             ChannelType.M233 -> listOf(
-                "app_key" to "233 乐园 App Key (如 1016677107)",
-                "cp_id" to "233 乐园 CP ID (默认 1240)",
-                "gp_app_id" to "联运 App ID (如 115500)",
-                "gp_app_key" to "联运 16 位 App Key",
-                "gp_pid" to "联运 PID (如 7174)",
-                "package_name" to "渠道包名 (如 com.netease.dwrg.meta)",
-                "sdk_version" to "SDK 版本 (默认 4.7.1.1)",
+                "app_key" to "233 乐园 App Key",
+                "cp_id" to "233 乐园 CP ID (如 1240 / 168061)",
+                "login_channel" to "网易渠道标识 (直连 233leyuan，联运 guopan)",
+                "app_channel" to "应用渠道标识 (直连 allysdk.233leyuan)",
+                "gp_app_id" to "联运 App ID (仅果盘联运游戏填写)",
+                "gp_app_key" to "联运 16 位 App Key (仅果盘联运填写)",
+                "gp_pid" to "联运 PID (仅果盘联运填写)",
+                "package_name" to "渠道包名 (如 com.netease.sky.meta)",
+                "sdk_version" to "SDK 版本 (直连 3.2.22，联运 4.7.1.1)",
             )
             ChannelType.GUOPAN -> listOf(
                 "app_id" to "果盘 App ID (如 115500)",

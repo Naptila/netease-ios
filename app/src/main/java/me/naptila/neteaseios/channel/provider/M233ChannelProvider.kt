@@ -22,8 +22,10 @@ internal object M233ChannelProvider {
     private const val PATH_SSO_CHECK = "combine/auth/v2/account/sso/check"
     private const val PATH_ACCOUNT_CHECK = "combine/auth/v2/account/check"
 
-    private const val MPG_SDK_VERSION = "30218"
+    private const val DEFAULT_MPG_SDK_VERSION = "30218"
     private const val DEFAULT_CP_ID = "1240"
+    private const val DEFAULT_DIRECT_LOGIN_CHANNEL = "233leyuan"
+    private const val DEFAULT_DIRECT_APP_CHANNEL = "allysdk.233leyuan"
     private const val DEFAULT_VERSION_NAME = "1.0.0"
     private const val DEFAULT_VERSION_CODE = 100
     private const val ED_VERSION = "AO"
@@ -92,19 +94,34 @@ internal object M233ChannelProvider {
         }
 
         val appKey = config.get("app_key").trim()
+        require(appKey.isNotBlank()) { "缺少 233 乐园 App Key" }
+
+        val dev = ensureDevice(context, gameKey)
+        val account = exchangeSsoToken(config, dev, authToken)
+
+        if (!config.hasGuopanBridgeParams()) {
+            val nick = account.nickname.ifBlank { account.uuid }
+            ChannelStore.loadCredJsonForAccount(context, gameKey, ChannelType.M233, account.uuid)
+            val cred = JSONObject().apply {
+                put("m233Uuid", account.uuid)
+                put("m233CombineToken", account.combineToken)
+                put("m233SessionId", account.sessionId)
+                put("m233Nickname", account.nickname)
+                put("m233IsRealName", account.isRealName)
+                put("m233Age", account.age)
+                put("nick", nick)
+                put("updatedAt", System.currentTimeMillis())
+            }
+            ChannelStore.saveCredJson(context, gameKey, ChannelType.M233, cred)
+            return nick
+        }
+
         val gpAppId = config.get("gp_app_id").trim()
         val gpAppKey = config.get("gp_app_key").trim()
         val gpPid = config.getInt("gp_pid")
-        require(appKey.isNotBlank()) { "缺少 233 乐园 App Key" }
-        require(gpAppId.isNotBlank() && gpAppKey.length == 16 && gpPid > 0) {
-            "缺少 233 乐园联运参数"
-        }
-
         val verName = config.get("version_name", DEFAULT_VERSION_NAME)
         val verCode = config.getInt("version_code", DEFAULT_VERSION_CODE)
-        val dev = ensureDevice(context, gameKey)
 
-        val account = exchangeSsoToken(config, dev, authToken)
         val userName = account.nickname.ifBlank { account.uuid }
         val gpLogin = GuopanBridge.thirdLogin(
             gpAppId = gpAppId,
@@ -156,16 +173,22 @@ internal object M233ChannelProvider {
     fun prepareSession(context: Context, gameKey: String, config: ChannelConfig): ChannelSession? {
         val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.M233) ?: return null
         val appKey = config.get("app_key").trim()
+        if (appKey.isBlank()) return null
+
+        val dev = ensureDevice(context, gameKey)
+        if (!config.hasGuopanBridgeParams()) {
+            return prepareDirectSession(context, gameKey, config, dev, cred)
+        }
+
         val gpAppId = config.get("gp_app_id").trim()
         val gpAppKey = config.get("gp_app_key").trim()
         val gpPid = config.getInt("gp_pid")
-        if (appKey.isBlank() || gpAppId.isBlank() || gpAppKey.length != 16 || gpPid <= 0) {
+        if (gpAppId.isBlank() || gpAppKey.length != 16 || gpPid <= 0) {
             return null
         }
 
         val verName = config.get("version_name", DEFAULT_VERSION_NAME)
         val verCode = config.getInt("version_code", DEFAULT_VERSION_CODE)
-        val dev = ensureDevice(context, gameKey)
 
         var gpUin = cred.optString("gpUin")
         var gpToken = cred.optString("gpToken")
@@ -250,13 +273,81 @@ internal object M233ChannelProvider {
 
         return ChannelSession(
             channel = ChannelType.M233,
-            loginChannel = ChannelType.M233.loginChannel,
-            appChannel = ChannelType.M233.loginChannel,
+            loginChannel = config.effectiveLoginChannel(),
+            appChannel = config.get("app_channel").ifBlank { config.effectiveLoginChannel() },
             sdkVersion = config.sdkVersion,
             uid = gpUin,
             session = gpToken,
             udid = dev.optString("udid"),
             nick = nick.ifBlank { gpUin },
+            extraSauth = mapOf(
+                "realname" to realname,
+            ),
+            diag = diag,
+        )
+    }
+
+    private fun prepareDirectSession(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        dev: JSONObject,
+        cred: JSONObject,
+    ): ChannelSession? {
+        var uuid = cred.optString("m233Uuid")
+        var sessionId = cred.optString("m233SessionId")
+        var nick = cred.optString("nick")
+        var diag = "m233_direct_cached"
+
+        val combineToken = cred.optString("m233CombineToken")
+        if (uuid.isNotBlank() && combineToken.isNotBlank()) {
+            val refreshed = runCatching {
+                refreshAccount(config, dev, uuid, combineToken)
+            }.getOrNull()
+            if (refreshed != null) {
+                uuid = refreshed.uuid
+                sessionId = refreshed.sessionId
+                if (refreshed.nickname.isNotBlank()) {
+                    nick = refreshed.nickname
+                } else if (nick.isBlank()) {
+                    nick = uuid
+                }
+                cred.put("m233Uuid", refreshed.uuid)
+                if (refreshed.combineToken.isNotBlank()) {
+                    cred.put("m233CombineToken", refreshed.combineToken)
+                }
+                cred.put("m233SessionId", refreshed.sessionId)
+                if (refreshed.nickname.isNotBlank()) {
+                    cred.put("m233Nickname", refreshed.nickname)
+                }
+                cred.put("m233IsRealName", refreshed.isRealName)
+                cred.put("m233Age", refreshed.age)
+                cred.put("nick", nick)
+                cred.put("updatedAt", System.currentTimeMillis())
+                ChannelStore.saveCredJson(context, gameKey, ChannelType.M233, cred)
+                diag = "m233_direct_refresh_ok"
+            }
+        }
+
+        if (uuid.isBlank() || sessionId.isBlank()) return null
+
+        val age = cred.optInt("m233Age", 0).let { if (it > 0) it else 22 }
+        val realname = JSONObject()
+            .put("realname_type", 0)
+            .put("age", age)
+            .toString()
+        val loginChannel = config.get("login_channel", DEFAULT_DIRECT_LOGIN_CHANNEL)
+        val appChannel = config.get("app_channel", DEFAULT_DIRECT_APP_CHANNEL)
+
+        return ChannelSession(
+            channel = ChannelType.M233,
+            loginChannel = loginChannel,
+            appChannel = appChannel,
+            sdkVersion = config.sdkVersion,
+            uid = uuid,
+            session = sessionId,
+            udid = dev.optString("udid"),
+            nick = nick.ifBlank { uuid },
             extraSauth = mapOf(
                 "realname" to realname,
             ),
@@ -304,7 +395,7 @@ internal object M233ChannelProvider {
             "selfPackageName" to "com.meta.box",
             "appVersionCode" to "0",
             "gameVersionCode" to config.get("version_code", DEFAULT_VERSION_CODE.toString()),
-            "sdkVersion" to MPG_SDK_VERSION,
+            "sdkVersion" to config.get("mpg_sdk_version", DEFAULT_MPG_SDK_VERSION),
             "onlyId" to onlyId,
             "env" to "system",
             "metapaychannel" to "",

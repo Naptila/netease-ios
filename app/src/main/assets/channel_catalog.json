@@ -945,6 +945,17 @@
         "oppo": {
           "package_name": "com.netease.sky.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "m233": {
+          "app_key": "168061442297",
+          "cp_id": "168061",
+          "login_channel": "233leyuan",
+          "app_channel": "allysdk.233leyuan",
+          "package_name": "com.netease.sky.meta",
+          "version_name": "0.17.0",
+          "version_code": 431999,
+          "mpg_sdk_version": "30222",
+          "sdk_version": "3.2.22"
         }
       }
     },
