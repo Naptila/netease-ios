@@ -1,10 +1,10 @@
 {
-  "version": "2.1.3",
+  "version": "2.1.4",
   "min_app_version": "2.1.0",
-  "config_version": 8,
-  "updated_at": "2026-12-22",
-  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.1.3.apk",
-  "changelog": "- 新增「233 乐园渠道服」（内置网页授权、自动续期与实名状态同步）与「果盘渠道服」（短信验证码登录、小号切换与自动续期），首批适配《第五人格》\n- 新增首次启动防盗号安全提醒弹窗，提示仅通过官方发布渠道下载安装\n- 优化短信验证码登录体验：果盘发送冷却对齐为 120 秒，关闭弹窗后按渠道独立保留剩余倒计时，登录成功自动清空\n- 精简一号玩家渠道冗余配置参数",
+  "config_version": 9,
+  "updated_at": "2026-12-23",
+  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.1.4.apk",
+  "changelog": "- 新增「233 乐园渠道服」直连模式支持，适配《光·遇》233 乐园渠道服（自动兼容直连与联运游戏配置）",
   "games": {
     "ba2": {
       "package": "com.netease.ms",
