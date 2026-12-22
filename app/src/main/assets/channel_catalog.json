@@ -655,6 +655,23 @@
           "sst": "1",
           "package_name": "com.netease.dwrg.ewan",
           "sdk_version": "5.1.1"
+        },
+        "m233": {
+          "app_key": "1016677107",
+          "cp_id": "1240",
+          "gp_app_id": "115500",
+          "gp_app_key": "H3AJ2KYPBXD1USDH",
+          "gp_pid": 7174,
+          "package_name": "com.netease.dwrg.meta",
+          "version_name": "2026.1105.2156",
+          "version_code": 263092156,
+          "sdk_version": "4.7.1.1"
+        },
+        "guopan": {
+          "app_id": "115500",
+          "app_key": "H3AJ2KYPBXD1USDH",
+          "package_name": "com.netease.dwrg.guopan",
+          "sdk_version": "4.7.1.1"
         }
       }
     },

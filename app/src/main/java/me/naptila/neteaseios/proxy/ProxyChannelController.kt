@@ -22,6 +22,7 @@ import me.naptila.neteaseios.channel.ChannelAuthKind
 import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
 import me.naptila.neteaseios.channel.GameChannelCatalog
+import me.naptila.neteaseios.channel.provider.GuopanChannelProvider
 import me.naptila.neteaseios.channel.provider.OppoChannelProvider
 import me.naptila.neteaseios.channel.provider.VivoChannelProvider
 import me.naptila.neteaseios.channel.ui.ChannelWebLoginActivity
@@ -279,6 +280,17 @@ internal class ProxyChannelController(
                 showMessage("已切换 OPPO 小号，重新冷启或点扫码登录生效。", StatusTone.Success)
             } else {
                 showMessage("切换 OPPO 小号失败，请重新登录 OPPO 账号。", StatusTone.Warning)
+            }
+            return
+        }
+        if (channel == ChannelType.GUOPAN) {
+            val ok = GuopanChannelProvider.selectSubAccount(context, gameKey, subId)
+            refreshChannelState()
+            syncRunningProxyTargetIfNeeded()
+            if (ok) {
+                showMessage("已切换果盘小号，重新冷启或点扫码登录生效。", StatusTone.Success)
+            } else {
+                showMessage("切换果盘小号失败，请重新登录果盘账号。", StatusTone.Warning)
             }
             return
         }

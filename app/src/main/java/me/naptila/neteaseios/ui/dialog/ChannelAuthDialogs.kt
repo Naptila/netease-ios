@@ -1,6 +1,7 @@
 package me.naptila.neteaseios.ui.dialog
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -65,6 +66,30 @@ import me.naptila.neteaseios.channel.QrPollResult
 import me.naptila.neteaseios.channel.SmsAccountChoice
 import me.naptila.neteaseios.channel.SmsLoginResult
 import me.naptila.neteaseios.channel.net.QrBitmapGenerator
+import java.util.concurrent.ConcurrentHashMap
+
+private object SmsCooldownStore {
+    private val expiresAtMs = ConcurrentHashMap<ChannelType, Long>()
+
+    fun start(channel: ChannelType, seconds: Int) {
+        if (seconds <= 0) return
+        expiresAtMs[channel] = SystemClock.elapsedRealtime() + seconds * 1000L
+    }
+
+    fun remainingSeconds(channel: ChannelType): Int {
+        val until = expiresAtMs[channel] ?: return 0
+        val remainingMs = until - SystemClock.elapsedRealtime()
+        if (remainingMs <= 0L) {
+            expiresAtMs.remove(channel)
+            return 0
+        }
+        return ((remainingMs + 999L) / 1000L).toInt()
+    }
+
+    fun clear(channel: ChannelType) {
+        expiresAtMs.remove(channel)
+    }
+}
 
 @Composable
 internal fun QrChannelLoginDialog(
@@ -279,20 +304,21 @@ internal fun SmsChannelLoginDialog(
     val scope = rememberCoroutineScope()
     val showCountryCode = channel == ChannelType.UC
     val titlePrefix = if (channel == ChannelType.UC) "九游 / UC" else channel.shortName
+    val smsCooldownSeconds = if (channel == ChannelType.GUOPAN) 120 else 60
 
     var countryCode by remember { mutableStateOf("86") }
     var mobile by remember { mutableStateOf("") }
     var smsCode by remember { mutableStateOf("") }
-    var countdown by remember { mutableIntStateOf(0) }
+    var countdown by remember(channel) { mutableIntStateOf(SmsCooldownStore.remainingSeconds(channel)) }
     var busy by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("") }
     var pendingSessionToken by remember { mutableStateOf<String?>(null) }
     var pendingAccounts by remember { mutableStateOf<List<SmsAccountChoice>>(emptyList()) }
 
-    LaunchedEffect(countdown) {
+    LaunchedEffect(channel, countdown) {
         if (countdown > 0) {
             delay(1000L)
-            countdown--
+            countdown = SmsCooldownStore.remainingSeconds(channel)
         }
     }
 
@@ -371,7 +397,8 @@ internal fun SmsChannelLoginDialog(
                                     }
                                     busy = false
                                     res.onSuccess {
-                                        countdown = 60
+                                        SmsCooldownStore.start(channel, smsCooldownSeconds)
+                                        countdown = SmsCooldownStore.remainingSeconds(channel)
                                         statusText = "验证码已发送，请查收短信"
                                     }.onFailure { err ->
                                         statusText = err.message ?: "发送失败"
@@ -404,7 +431,10 @@ internal fun SmsChannelLoginDialog(
                                 }
                                 busy = false
                                 when (res) {
-                                    is SmsLoginResult.Success -> onSuccess(res.nick)
+                                    is SmsLoginResult.Success -> {
+                                        SmsCooldownStore.clear(channel)
+                                        onSuccess(res.nick)
+                                    }
                                     is SmsLoginResult.NeedSelectAccount -> {
                                         mobile = res.mobile
                                         pendingSessionToken = res.sessionToken
@@ -457,7 +487,10 @@ internal fun SmsChannelLoginDialog(
                                             }
                                             busy = false
                                             when (res) {
-                                                is SmsLoginResult.Success -> onSuccess(res.nick)
+                                                is SmsLoginResult.Success -> {
+                                                    SmsCooldownStore.clear(channel)
+                                                    onSuccess(res.nick)
+                                                }
                                                 is SmsLoginResult.Error -> statusText = res.message
                                                 is SmsLoginResult.NeedSelectAccount -> Unit
                                             }

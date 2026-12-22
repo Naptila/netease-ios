@@ -29,6 +29,7 @@ import me.naptila.neteaseios.channel.GameChannelCatalog
 import me.naptila.neteaseios.channel.QrPollResult
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import me.naptila.neteaseios.channel.provider.BaiduChannelProvider
+import me.naptila.neteaseios.channel.provider.M233ChannelProvider
 import me.naptila.neteaseios.channel.provider.M4399ChannelProvider
 import me.naptila.neteaseios.channel.provider.MyAppQqChannelProvider
 import me.naptila.neteaseios.channel.provider.OppoChannelProvider
@@ -280,6 +281,10 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
             ChannelType.BAIDU -> {
                 statusView.text = "请在下方登录百度账号"
                 wv.loadUrl(BaiduChannelProvider.LOGIN_URL)
+            }
+            ChannelType.M233 -> {
+                statusView.text = "请在下方完成 233 乐园账号授权"
+                wv.loadUrl(M233ChannelProvider.buildLoginUrl(config))
             }
             else -> finish()
         }
@@ -618,6 +623,16 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                     return true
                 }
             }
+            ChannelType.M233 -> {
+                if (url.startsWith(M233ChannelProvider.CALLBACK_PREFIX)) {
+                    completeM233(url)
+                    return true
+                }
+                val lower = url.lowercase()
+                if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+                    return true
+                }
+            }
             else -> Unit
         }
         return false
@@ -757,6 +772,26 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                 runOnUiThread {
                     statusView.text = "百度授权失败: ${err.message}"
                     Toast.makeText(this, err.message ?: "百度授权失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun completeM233(callbackUrl: String) {
+        if (!handled.compareAndSet(false, true)) return
+        runOnUiThread { statusView.text = "已捕获 233 乐园授权，正在换取渠道凭据..." }
+        Thread {
+            runCatching {
+                M233ChannelProvider.handleCallback(this, gameKey, config, callbackUrl)
+            }.onSuccess { nick ->
+                ProxyLog.add("[233乐园] 登录成功: $nick")
+                runOnUiThread { finishWithSuccess(nick) }
+            }.onFailure { err ->
+                handled.set(false)
+                ProxyLog.add("[233乐园] 换取凭据失败: ${err.message}")
+                runOnUiThread {
+                    statusView.text = "233 乐园授权失败: ${err.message}"
+                    Toast.makeText(this, err.message ?: "233 乐园授权失败", Toast.LENGTH_LONG).show()
                 }
             }
         }.start()

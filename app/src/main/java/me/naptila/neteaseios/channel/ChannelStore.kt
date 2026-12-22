@@ -51,6 +51,8 @@ internal object ChannelStore {
         ChannelType.BAIDU -> cred.optString("gpUin").isNotBlank() && cred.optString("gpToken").isNotBlank()
         ChannelType.EWAN -> cred.optString("openId").isNotBlank() &&
             (cred.optString("signToken").isNotBlank() || cred.optString("token").isNotBlank())
+        ChannelType.M233 -> cred.optString("gpUin").isNotBlank() && cred.optString("gpToken").isNotBlank()
+        ChannelType.GUOPAN -> cred.optString("uin").isNotBlank() && cred.optString("token").isNotBlank()
     }
 
     private fun deriveAccountId(channel: ChannelType, cred: JSONObject): String {
@@ -71,6 +73,9 @@ internal object ChannelStore {
                 .ifBlank { cred.optString("bdUid") }
             ChannelType.EWAN -> cred.optString("openId")
                 .ifBlank { cred.optString("channelUid") }
+            ChannelType.M233 -> cred.optString("gpUin")
+                .ifBlank { cred.optString("m233Uuid") }
+            ChannelType.GUOPAN -> cred.optString("uin")
         }
         return raw.ifBlank {
             cred.optString("_accountId").ifBlank { "legacy_${channel.id}" }
@@ -84,6 +89,10 @@ internal object ChannelStore {
             .ifBlank { cred.optString("bdUid") }
         ChannelType.EWAN -> cred.optString("openId")
             .ifBlank { cred.optString("channelUid") }
+        ChannelType.M233 -> cred.optString("gpUin")
+            .ifBlank { cred.optString("m233Uuid") }
+        ChannelType.GUOPAN -> cred.optString("gameUid")
+            .ifBlank { cred.optString("uin") }
         else -> cred.optString("uid")
             .ifBlank { cred.optString("subOpenId") }
             .ifBlank { cred.optString("chosenAccountId") }
@@ -100,11 +109,13 @@ internal object ChannelStore {
         val subs = when (channel) {
             ChannelType.VIVO -> parseSubAccounts(cred.optJSONArray("subAccounts"), "subOpenId", "nickName")
             ChannelType.OPPO -> parseSubAccounts(cred.optJSONArray("accounts"), "accountId", "label")
+            ChannelType.GUOPAN -> parseSubAccounts(cred.optJSONArray("subAccounts"), "gameUid", "name")
             else -> emptyList()
         }
         val selectedSubId = when (channel) {
             ChannelType.VIVO -> cred.optString("subOpenId")
             ChannelType.OPPO -> cred.optString("chosenAccountId")
+            ChannelType.GUOPAN -> cred.optString("gameUid")
             else -> ""
         }
         return ChannelSavedAccount(

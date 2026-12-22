@@ -4,8 +4,10 @@ import android.content.Context
 import me.naptila.neteaseios.channel.provider.BaiduChannelProvider
 import me.naptila.neteaseios.channel.provider.BilibiliChannelProvider
 import me.naptila.neteaseios.channel.provider.EwanChannelProvider
+import me.naptila.neteaseios.channel.provider.GuopanChannelProvider
 import me.naptila.neteaseios.channel.provider.HonorChannelProvider
 import me.naptila.neteaseios.channel.provider.HuaweiChannelProvider
+import me.naptila.neteaseios.channel.provider.M233ChannelProvider
 import me.naptila.neteaseios.channel.provider.M4399ChannelProvider
 import me.naptila.neteaseios.channel.provider.MyAppQqChannelProvider
 import me.naptila.neteaseios.channel.provider.MyAppWeChatChannelProvider
@@ -30,6 +32,8 @@ internal object ChannelSessionManager {
         ChannelType.UC -> UcChannelProvider.prepareSession(context, gameKey, config)
         ChannelType.BAIDU -> BaiduChannelProvider.prepareSession(context, gameKey, config)
         ChannelType.EWAN -> EwanChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.M233 -> M233ChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.GUOPAN -> GuopanChannelProvider.prepareSession(context, gameKey, config)
     }
 
     fun sendSms(
@@ -41,6 +45,7 @@ internal object ChannelSessionManager {
     ): Result<Unit> = when (config.channel) {
         ChannelType.UC -> UcChannelProvider.sendSms(context, gameKey, config, mobile, countryCode)
         ChannelType.EWAN -> EwanChannelProvider.sendSms(context, gameKey, config, mobile)
+        ChannelType.GUOPAN -> GuopanChannelProvider.sendSms(context, gameKey, config, mobile)
         else -> Result.failure(IllegalStateException("渠道 ${config.channel.displayName} 不支持短信登录"))
     }
 
@@ -71,6 +76,13 @@ internal object ChannelSessionManager {
             mobile = mobile,
             smsCode = smsCode,
             multiAccountToken = accountId,
+        )
+        ChannelType.GUOPAN -> GuopanChannelProvider.loginBySms(
+            context = context,
+            gameKey = gameKey,
+            config = config,
+            mobile = mobile,
+            smsCode = smsCode,
         )
         else -> SmsLoginResult.Error("渠道 ${config.channel.displayName} 不支持短信登录")
     }

@@ -646,7 +646,7 @@ private fun ChannelDetailBar(
                 }
             }
 
-            if ((channel == ChannelType.VIVO || channel == ChannelType.OPPO) &&
+            if ((channel == ChannelType.VIVO || channel == ChannelType.OPPO || channel == ChannelType.GUOPAN) &&
                 summary.loggedIn &&
                 summary.subAccounts.size > 1
             ) {
