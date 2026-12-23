@@ -66,7 +66,8 @@ Guidelines for AI coding agents working on `netease-ios`.
       - `ChannelAuthDialogs.kt` - Scrollable QR login dialog, unified SMS + multi-account dialog (UC / Ewan / Guopan, with per-channel in-memory `SmsCooldownStore` preserving resend countdown across dialog dismissal), and debug-only channel config editor dialog.
       - `InstalledAppPickerDialog.kt` - Installed app picker dialog and `AsyncGameAppAvatar`.
     - `theme/` - Material 3 light/dark color schemes and typography.
-- `.github/workflows/release.yml` - Tag-triggered Release APK build and GitHub Release workflow (derives `APP_VERSION_NAME` from git tag, lets Gradle derive monotonic semver `versionCode`, and extracts matching release notes from `CHANGELOG.md`).
+- `.github/workflows/release.yml` - Tag-triggered Release APK build, GitHub Release publish, optional Cloudflare R2 mirror upload (`netease-ios-<tag>.apk`, `.sha256`, `netease-ios/channel_catalog.json` via pre-installed `aws` CLI with `AWS_REQUEST_CHECKSUM_CALCULATION=when_required`), and optional Cloudflare single-URL cache purge (derives `APP_VERSION_NAME` from git tag, lets Gradle derive monotonic semver `versionCode`, and extracts matching release notes from `CHANGELOG.md`).
+- `.github/workflows/sync-catalog-r2.yml` - Lightweight workflow syncing `app/src/main/assets/channel_catalog.json` to Cloudflare R2 (`netease-ios/channel_catalog.json`) with optional Cloudflare single-URL cache purge on `main` catalog edits or manual `workflow_dispatch`.
 
 ## Architecture & Security Invariants
 

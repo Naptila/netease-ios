@@ -1,0 +1,83 @@
+name: Sync Catalog to R2
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'app/src/main/assets/channel_catalog.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-catalog-r2
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Upload channel_catalog.json to R2
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate channel_catalog.json
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("app/src/main/assets/channel_catalog.json")
+          raw = p.read_text(encoding="utf-8")
+          assert "log_key" not in raw, "Unexpected log_key secret in channel_catalog.json"
+          data = json.loads(raw)
+          assert isinstance(data.get("games"), dict) and len(data["games"]) > 0, "Invalid games map"
+          assert int(data.get("config_version", 0)) > 0, "Invalid config_version"
+          print(f"Validated catalog: version={data.get('version')}, config_version={data.get('config_version')}, games={len(data['games'])}")
+          PY
+
+      - name: Upload channel_catalog.json to Cloudflare R2
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_ACCOUNT_ID}" ] || [ -z "${R2_BUCKET}" ] || [ -z "${AWS_ACCESS_KEY_ID}" ] || [ -z "${AWS_SECRET_ACCESS_KEY}" ]; then
+            echo "R2 secrets not fully configured; skipping R2 upload."
+            exit 0
+          fi
+          ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          aws --version
+          aws s3 cp "app/src/main/assets/channel_catalog.json" "s3://${R2_BUCKET}/netease-ios/channel_catalog.json" \
+            --endpoint-url "${ENDPOINT}" \
+            --content-type "application/json; charset=utf-8" \
+            --cache-control "no-cache, max-age=0"
+
+      - name: Purge Cloudflare cache for channel_catalog.json
+        env:
+          CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
+          CF_PURGE_API_TOKEN: ${{ secrets.CF_PURGE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CF_ZONE_ID}" ] || [ -z "${CF_PURGE_API_TOKEN}" ]; then
+            echo "Cloudflare cache purge secrets not configured; skipping purge."
+            exit 0
+          fi
+          RESP=$(curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/${CF_ZONE_ID}/purge_cache" \
+            -H "Authorization: Bearer ${CF_PURGE_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data '{"files":["https://dl.naptila.cc/netease-ios/channel_catalog.json"]}')
+          python3 -c '
+          import json, sys
+          data = json.loads(sys.argv[1])
+          if not data.get("success"):
+              print("Cloudflare purge failed:", data.get("errors"), file=sys.stderr)
+              sys.exit(1)
+          print("Purged Cloudflare cache for channel_catalog.json")
+          ' "${RESP}"
