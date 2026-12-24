@@ -1,7 +1,7 @@
 {
   "version": "2.1.4",
   "min_app_version": "2.1.0",
-  "config_version": 9,
+  "config_version": 10,
   "updated_at": "2026-12-23",
   "mirror_url": "https://dl.naptila.cc/netease-ios-v2.1.4.apk",
   "changelog": "- 新增「233 乐园渠道服」直连模式支持，适配《光·遇》233 乐园渠道服（自动兼容直连与联运游戏配置）",
@@ -632,46 +632,6 @@
         "oppo": {
           "package_name": "com.netease.dwrg.nearme.gamecenter",
           "sdk_version": "6070105"
-        },
-        "baidu": {
-          "bd_app_id": "23174487",
-          "bd_app_key": "ZzzCIGBGAtuOY8OG84kG2l2U",
-          "gp_app_id": "115500",
-          "gp_app_key": "H3AJ2KYPBXD1USDH",
-          "gp_pid": 7169,
-          "package_name": "com.netease.dwrg.g.baidu",
-          "version_name": "2026.1105.2156",
-          "version_code": 263092156,
-          "sdk_version": "4.7.1.1"
-        },
-        "iaround": {
-          "super_app_id": "11126",
-          "super_sign_key": "J68m97DxWk2gB3Vn",
-          "super_packet_id": "10001",
-          "cw_packet_id": "180030",
-          "channel_id": "1000",
-          "bai": "1011198",
-          "bci": "31000",
-          "sst": "1",
-          "package_name": "com.netease.dwrg.ewan",
-          "sdk_version": "5.1.1"
-        },
-        "m233": {
-          "app_key": "1016677107",
-          "cp_id": "1240",
-          "gp_app_id": "115500",
-          "gp_app_key": "H3AJ2KYPBXD1USDH",
-          "gp_pid": 7174,
-          "package_name": "com.netease.dwrg.meta",
-          "version_name": "2026.1105.2156",
-          "version_code": 263092156,
-          "sdk_version": "4.7.1.1"
-        },
-        "guopan": {
-          "app_id": "115500",
-          "app_key": "H3AJ2KYPBXD1USDH",
-          "package_name": "com.netease.dwrg.guopan",
-          "sdk_version": "4.7.1.1"
         }
       }
     },
@@ -941,10 +901,6 @@
           "wx_app_id": "wx365db603f56bf4da",
           "offer_id": "1109425751",
           "sdk_version": "2.2.2"
-        },
-        "oppo": {
-          "package_name": "com.netease.sky.nearme.gamecenter",
-          "sdk_version": "6070105"
         },
         "m233": {
           "app_key": "168061442297",
