@@ -96,4 +96,4 @@
 
 ## 开源协议
 
-本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 协议开源，完全免费，禁止倒卖。各版本更新记录详见 [CHANGELOG.md](CHANGELOG.md)。
+本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 协议开源，完全免费，禁止闭源倒卖。**任何使用或修改本项目代码的衍生作品在分发时，均须保留原始版权与协议声明，并同样以 GPL-3.0 协议完整开源对应源码。** 各版本更新记录详见 [CHANGELOG.md](CHANGELOG.md)。
