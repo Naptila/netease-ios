@@ -8,6 +8,7 @@ import me.naptila.neteaseios.channel.provider.EwanChannelProvider
 import me.naptila.neteaseios.channel.provider.GuopanChannelProvider
 import me.naptila.neteaseios.channel.provider.HonorChannelProvider
 import me.naptila.neteaseios.channel.provider.HuaweiChannelProvider
+import me.naptila.neteaseios.channel.provider.KuaishouChannelProvider
 import me.naptila.neteaseios.channel.provider.M233ChannelProvider
 import me.naptila.neteaseios.channel.provider.M4399ChannelProvider
 import me.naptila.neteaseios.channel.provider.MyAppQqChannelProvider
@@ -35,6 +36,7 @@ internal object ChannelSessionManager {
         ChannelType.EWAN -> EwanChannelProvider.prepareSession(context, gameKey, config)
         ChannelType.M233 -> M233ChannelProvider.prepareSession(context, gameKey, config)
         ChannelType.GUOPAN -> GuopanChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.KUAISHOU -> KuaishouChannelProvider.prepareSession(context, gameKey, config)
         ChannelType.APPLE -> AppleChannelProvider.prepareSession(context, gameKey, config)
     }
 

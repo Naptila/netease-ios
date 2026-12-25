@@ -129,6 +129,14 @@ internal enum class ChannelType(
         shortName = "果盘",
         description = "手机号短信验证码登录，支持小号切换与自动续期",
         authKind = ChannelAuthKind.SMS,
+    ),
+    KUAISHOU(
+        id = "kuaishou_new",
+        loginChannel = "kuaishou_new",
+        displayName = "快手渠道服",
+        shortName = "快手",
+        description = "内置网页完成快手授权登录并自动续期",
+        authKind = ChannelAuthKind.WEBVIEW,
     );
 
     val catalogKey: String
@@ -199,6 +207,9 @@ internal data class ChannelConfig(
         ChannelType.GUOPAN ->
             get("app_id").isNotBlank() &&
                 get("app_key").length == 16
+        ChannelType.KUAISHOU ->
+            get("app_id").isNotBlank() &&
+                get("package_name").isNotBlank()
         ChannelType.APPLE ->
             getBoolean("enabled", true) && get("game_id").isNotBlank()
     }
@@ -319,6 +330,11 @@ internal data class ChannelConfig(
                 "package_name" to "渠道包名 (如 com.netease.dwrg.guopan)",
                 "sdk_version" to "SDK 版本 (默认 4.7.1.1)",
             )
+            ChannelType.KUAISHOU -> listOf(
+                "app_id" to "快手 App ID (如 ks700309745414378879)",
+                "package_name" to "渠道包名 (如 com.netease.party.kuaishou)",
+                "sdk_version" to "SDK 版本 (默认 1.5.0.465)",
+            )
             ChannelType.APPLE -> listOf(
                 "enabled" to "是否启用 (true / false)",
                 "game_id" to "网易 Game ID (如 ma75 / h55)",
@@ -339,6 +355,7 @@ internal data class ChannelConfig(
             ChannelType.EWAN -> "5.1.1"
             ChannelType.M233 -> "4.7.1.1"
             ChannelType.GUOPAN -> "4.7.1.1"
+            ChannelType.KUAISHOU -> "1.5.0.465"
             ChannelType.APPLE -> "5.19.2"
         }
 

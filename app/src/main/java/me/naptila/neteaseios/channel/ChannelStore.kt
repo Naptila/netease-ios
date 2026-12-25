@@ -54,6 +54,7 @@ internal object ChannelStore {
         ChannelType.M233 -> (cred.optString("gpUin").isNotBlank() && cred.optString("gpToken").isNotBlank()) ||
             (cred.optString("m233Uuid").isNotBlank() && cred.optString("m233SessionId").isNotBlank())
         ChannelType.GUOPAN -> cred.optString("uin").isNotBlank() && cred.optString("token").isNotBlank()
+        ChannelType.KUAISHOU -> cred.optString("gameId").isNotBlank() && cred.optString("gameToken").isNotBlank()
         ChannelType.APPLE -> cred.optString("uid").isNotBlank() && cred.optString("token").isNotBlank()
     }
 
@@ -78,6 +79,7 @@ internal object ChannelStore {
             ChannelType.M233 -> cred.optString("gpUin")
                 .ifBlank { cred.optString("m233Uuid") }
             ChannelType.GUOPAN -> cred.optString("uin")
+            ChannelType.KUAISHOU -> cred.optString("gameId")
             ChannelType.APPLE -> cred.optString("uid")
         }
         return raw.ifBlank {
@@ -96,6 +98,7 @@ internal object ChannelStore {
             .ifBlank { cred.optString("m233Uuid") }
         ChannelType.GUOPAN -> cred.optString("gameUid")
             .ifBlank { cred.optString("uin") }
+        ChannelType.KUAISHOU -> cred.optString("gameId")
         else -> cred.optString("uid")
             .ifBlank { cred.optString("subOpenId") }
             .ifBlank { cred.optString("chosenAccountId") }

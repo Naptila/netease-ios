@@ -31,6 +31,7 @@ import me.naptila.neteaseios.channel.QrPollResult
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import me.naptila.neteaseios.channel.provider.AppleChannelProvider
 import me.naptila.neteaseios.channel.provider.BaiduChannelProvider
+import me.naptila.neteaseios.channel.provider.KuaishouChannelProvider
 import me.naptila.neteaseios.channel.provider.M233ChannelProvider
 import me.naptila.neteaseios.channel.provider.M4399ChannelProvider
 import me.naptila.neteaseios.channel.provider.MyAppQqChannelProvider
@@ -237,6 +238,11 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                     val html = "<html><body>正在读取 VIVO 小号...</body></html>".toByteArray(StandardCharsets.UTF_8)
                     return WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(html))
                 }
+                if (channel == ChannelType.KUAISHOU && KuaishouChannelProvider.isCallbackUrl(config, url)) {
+                    completeKuaishou(url)
+                    val html = "<html><body>正在完成快手授权...</body></html>".toByteArray(StandardCharsets.UTF_8)
+                    return WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(html))
+                }
                 return super.shouldInterceptRequest(view, request)
             }
 
@@ -314,6 +320,10 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
             ChannelType.M233 -> {
                 statusView.text = "请在下方完成 233 乐园账号授权"
                 wv.loadUrl(M233ChannelProvider.buildLoginUrl(config))
+            }
+            ChannelType.KUAISHOU -> {
+                statusView.text = "请在下方完成快手账号登录与授权"
+                wv.loadUrl(KuaishouChannelProvider.buildLoginUrl(config))
             }
             ChannelType.APPLE -> {
                 statusView.text = "正在初始化 Apple ID 网页登录..."
@@ -687,6 +697,16 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                     return true
                 }
             }
+            ChannelType.KUAISHOU -> {
+                if (KuaishouChannelProvider.isCallbackUrl(config, url)) {
+                    completeKuaishou(url)
+                    return true
+                }
+                val lower = url.lowercase()
+                if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+                    return true
+                }
+            }
             else -> Unit
         }
         return false
@@ -846,6 +866,26 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                 runOnUiThread {
                     statusView.text = "233 乐园授权失败: ${err.message}"
                     Toast.makeText(this, err.message ?: "233 乐园授权失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun completeKuaishou(callbackUrl: String) {
+        if (!handled.compareAndSet(false, true)) return
+        runOnUiThread { statusView.text = "已捕获快手授权，正在换取渠道凭据..." }
+        Thread {
+            runCatching {
+                KuaishouChannelProvider.handleCallback(this, gameKey, config, callbackUrl)
+            }.onSuccess { nick ->
+                ProxyLog.add("[快手] 登录成功: $nick")
+                runOnUiThread { finishWithSuccess(nick) }
+            }.onFailure { err ->
+                handled.set(false)
+                ProxyLog.add("[快手] 换取凭据失败: ${err.message}")
+                runOnUiThread {
+                    statusView.text = "快手授权失败: ${err.message}"
+                    Toast.makeText(this, err.message ?: "快手授权失败", Toast.LENGTH_LONG).show()
                 }
             }
         }.start()

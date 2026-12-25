@@ -1,10 +1,10 @@
 {
-  "version": "2.2.0",
+  "version": "2.2.1",
   "min_app_version": "2.1.0",
-  "config_version": 11,
+  "config_version": 12,
   "updated_at": "2026-12-25",
-  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.2.0.apk",
-  "changelog": "- 新增外置「Apple ID（iOS）」登录渠道（位于「第三方渠道」首位，按游戏配置启用，首批覆盖《光·遇》《第五人格》《蛋仔派对》《阴阳师》《逆水寒》《永劫无间》等 36 款游戏）：支持工具内网页授权、多 Apple ID 账号切换、悬浮窗切号、「记住账号」与自动续期，游戏内点击扫码即可首次一步直进 iOS 官服\n- 新增「iOS 官服」模式游戏内「通过Apple登录」入口支持（无需绑定手机号亦可直接用 Apple ID 授权登录；首次授权保存账号后重选该账号即可进入 iOS 官服）\n- 优化「第三方渠道」卡片标题与展示文案",
+  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.2.1.apk",
+  "changelog": "- 新增「快手渠道服」支持（内置网页完成快手授权登录、自动续期与多账号切换），首批适配《蛋仔派对》",
   "games": {
     "ba2": {
       "package": "com.netease.ms",
@@ -1142,6 +1142,11 @@
         "oppo": {
           "package_name": "com.netease.party.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "kuaishou_new": {
+          "app_id": "ks700309745414378879",
+          "package_name": "com.netease.party.kuaishou",
+          "sdk_version": "1.5.0.465"
         },
         "apple": {
           "enabled": true
