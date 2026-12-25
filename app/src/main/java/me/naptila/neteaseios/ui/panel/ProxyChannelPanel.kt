@@ -146,7 +146,7 @@ internal fun ProxyChannelsCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "第三方安卓渠道服",
+                text = "第三方渠道",
                 style = MaterialTheme.typography.titleMedium,
                 color = scheme.onSurface,
             )
@@ -168,9 +168,9 @@ internal fun ProxyChannelsCard(
                 ) {
                     Text(
                         text = if (hasGame) {
-                            "当前游戏暂未适配第三方渠道服，可使用上方官服模式。"
+                            "当前游戏暂未适配第三方渠道，可使用上方官服模式。"
                         } else {
-                            "选择目标游戏后，将自动显示该游戏支持的渠道服。"
+                            "选择目标游戏后，将自动显示该游戏支持的第三方渠道。"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,

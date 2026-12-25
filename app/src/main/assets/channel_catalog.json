@@ -1,10 +1,10 @@
 {
-  "version": "2.1.5",
+  "version": "2.2.0",
   "min_app_version": "2.1.0",
-  "config_version": 10,
+  "config_version": 11,
   "updated_at": "2026-12-25",
-  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.1.5.apk",
-  "changelog": "- 新增「iOS 官服」模式手机号关联 Apple ID 登录支持：通过短信验证码或本机号码一键登录时，可正常展示并登录手机号关联的 Apple ID 账号\n- 修复新版游戏在「iOS 官服」模式下「本机号码一键登录」入口被隐藏的问题，同时保留旧版游戏兼容\n- 清理已转服停运的冗余渠道配置（《第五人格》果盘/百度/233/益玩、《光·遇》OPPO）",
+  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.2.0.apk",
+  "changelog": "- 新增外置「Apple ID（iOS）」登录渠道（位于「第三方渠道」首位，按游戏配置启用，首批覆盖《光·遇》《第五人格》《蛋仔派对》《阴阳师》《逆水寒》《永劫无间》等 36 款游戏）：支持工具内网页授权、多 Apple ID 账号切换、悬浮窗切号、「记住账号」与自动续期，游戏内点击扫码即可首次一步直进 iOS 官服\n- 新增「iOS 官服」模式游戏内「通过Apple登录」入口支持（无需绑定手机号亦可直接用 Apple ID 授权登录；首次授权保存账号后重选该账号即可进入 iOS 官服）\n- 优化「第三方渠道」卡片标题与展示文案",
   "games": {
     "ba2": {
       "package": "com.netease.ms",
@@ -12,6 +12,9 @@
         "nearme_vivo": {
           "package_name": "com.netease.ms.vivo",
           "sdk_version": "4.7.2.0"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -47,6 +50,9 @@
         "oppo": {
           "package_name": "com.netease.stzb.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -62,6 +68,9 @@
           "cp_id": "109999802650",
           "package_name": "com.netease.cfxf.honor",
           "sdk_version": "2.0.15.301"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -71,6 +80,9 @@
         "nearme_vivo": {
           "package_name": "com.netease.yokaikoya.vivo",
           "sdk_version": "4.7.2.0"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -101,6 +113,9 @@
         "oppo": {
           "package_name": "com.netease.dfjs.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -143,6 +158,9 @@
           "cp_id": "109999802650",
           "package_name": "com.netease.dhxy.honor",
           "sdk_version": "2.0.17.301"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -158,6 +176,9 @@
           "cp_id": "109999802650",
           "package_name": "com.netease.my.honor",
           "sdk_version": "2.0.17.301"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -204,6 +225,9 @@
         "oppo": {
           "package_name": "com.netease.onmyoji.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -222,6 +246,9 @@
         "nearme_vivo": {
           "package_name": "com.netease.dhhzl.vivo",
           "sdk_version": "4.7.2.0"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -231,6 +258,9 @@
         "nearme_vivo": {
           "package_name": "com.netease.dtws.vivo",
           "sdk_version": "4.7.2.0"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -273,6 +303,9 @@
         "nearme_vivo": {
           "package_name": "com.netease.zmq.vivo",
           "sdk_version": "4.7.2.0"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -308,6 +341,9 @@
         "oppo": {
           "package_name": "com.netease.mrzh.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -343,6 +379,9 @@
         "oppo": {
           "package_name": "com.netease.g67.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -377,6 +416,9 @@
         "oppo": {
           "package_name": "com.netease.moba.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -392,6 +434,9 @@
           "cp_id": "109999802650",
           "package_name": "com.netease.hyxd.honor",
           "sdk_version": "2.0.17.301"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -405,6 +450,9 @@
         "oppo": {
           "package_name": "com.netease.EVE.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -434,6 +482,9 @@
         "oppo": {
           "package_name": "com.netease.lglr.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -469,6 +520,9 @@
         "oppo": {
           "package_name": "com.netease.harrypotter.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -502,6 +556,9 @@
         "oppo": {
           "package_name": "com.netease.skzdhlr.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -542,6 +599,9 @@
           "sdk_version": "3.18.0",
           "game_version": "7.55.0",
           "game_version_code": 307
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -551,6 +611,9 @@
         "nearme_vivo": {
           "package_name": "com.netease.soulofhunter.vivo",
           "sdk_version": "4.7.2.0"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -586,6 +649,9 @@
         "oppo": {
           "package_name": "com.netease.wyclx.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -632,6 +698,9 @@
         "oppo": {
           "package_name": "com.netease.dwrg.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -706,6 +775,9 @@
         "nearme_vivo": {
           "package_name": "com.netease.qrsj.vivo",
           "sdk_version": "4.7.2.0"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -715,6 +787,9 @@
         "nearme_vivo": {
           "package_name": "com.netease.ywzh.vivo",
           "sdk_version": "4.7.2.0"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -770,6 +845,9 @@
           "cp_id": "109999802650",
           "package_name": "com.netease.l10.honor",
           "sdk_version": "2.0.17.301"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -779,6 +857,9 @@
         "nearme_vivo": {
           "package_name": "com.netease.nshhelper.vivo",
           "sdk_version": "4.7.2.0"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -809,6 +890,9 @@
         "oppo": {
           "package_name": "com.netease.l22.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -829,6 +913,9 @@
           "cp_id": "109999802650",
           "package_name": "com.netease.allstar.honor",
           "sdk_version": "2.0.14.301"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -844,6 +931,9 @@
           "cp_id": "109999802650",
           "package_name": "com.netease.nshm.honor",
           "sdk_version": "2.0.14.301"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -857,6 +947,9 @@
         "oppo": {
           "package_name": "com.netease.mduel.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -912,6 +1005,9 @@
           "version_code": 431999,
           "mpg_sdk_version": "30222",
           "sdk_version": "3.2.22"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -921,6 +1017,9 @@
         "nearme_vivo": {
           "package_name": "com.netease.lrs.vivo",
           "sdk_version": "4.7.2.0"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -954,6 +1053,9 @@
           "version_code": 311010002,
           "version_name": "11.1.0",
           "sdk_version": "9.7.12.0"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -969,6 +1071,9 @@
           "cp_id": "109999802650",
           "package_name": "com.netease.wecc.honor",
           "sdk_version": "2.0.14.301"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     },
@@ -1037,6 +1142,9 @@
         "oppo": {
           "package_name": "com.netease.party.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "apple": {
+          "enabled": true
         }
       }
     }

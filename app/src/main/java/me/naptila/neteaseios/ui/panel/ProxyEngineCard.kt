@@ -237,7 +237,7 @@ private fun ProxyControlCard(
                 )
             }
 
-            if (selectedChannel == null) {
+            if (selectedChannel == null || selectedChannel == ChannelType.APPLE) {
                 Surface(
                     shape = RoundedCornerShape(13.dp),
                     color = scheme.surfaceVariant.copy(alpha = if (dark) 0.35f else 0.48f),

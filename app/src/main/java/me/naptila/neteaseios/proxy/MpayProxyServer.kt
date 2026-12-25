@@ -11,6 +11,7 @@ import android.util.Base64
 import me.naptila.neteaseios.channel.ChannelSession
 import me.naptila.neteaseios.channel.ChannelSessionManager
 import me.naptila.neteaseios.channel.ChannelStore
+import me.naptila.neteaseios.channel.ChannelType
 import me.naptila.neteaseios.channel.GameChannelCatalog
 import org.json.JSONArray
 import org.json.JSONObject
@@ -247,16 +248,17 @@ internal class MpayProxyServer(context: Context) {
                     put("valid", 1)
                 }
                 val effectiveLoginChannel = armedConfig.effectiveLoginChannel()
+                val srcClientType = if (armedChannel == ChannelType.APPLE) 2 else 1
                 val loginInfo = JSONObject().apply {
                     put("login_channel", effectiveLoginChannel)
-                    put("src_client_type", 1)
+                    put("src_client_type", srcClientType)
                     put("code", "bridge_${effectiveLoginChannel}_$uuid")
                 }
                 val resp = JSONObject().apply {
                     put("qrcode", qrcode)
                     put("login_info", loginInfo)
                 }
-                ProxyLog.add("<< 拦截 qrcode/query -> status=2 ($effectiveLoginChannel)")
+                ProxyLog.add("<< 拦截 qrcode/query -> status=2 ($effectiveLoginChannel, src=$srcClientType)")
                 writeJson(out, 200, resp.toString())
                 return
             }
@@ -274,8 +276,12 @@ internal class MpayProxyServer(context: Context) {
                     writeJson(out, 500, """{"code":1001,"reason":"channel_session_expired"}""")
                     return
                 }
-                val userJson = buildChannelExchangeUserJson(session)
-                ProxyLog.add("<< 注入渠道凭据成功: ch=${session.loginChannel} (${session.diag})")
+                val userJson = if (armedChannel == ChannelType.APPLE) {
+                    buildAppleExchangeUserJson(session, persistAccount = armedCurrent.persistQrLogin)
+                } else {
+                    buildChannelExchangeUserJson(session)
+                }
+                ProxyLog.add("<< 注入${armedChannel.shortName}凭据成功: ch=${session.loginChannel} (${session.diag})")
                 writeJson(out, 200, userJson)
                 return
             }
@@ -313,7 +319,7 @@ internal class MpayProxyServer(context: Context) {
                 }
             }
             rewriteNote = " [${paramsToApply.entries.joinToString(", ") { "${it.key}=${it.value}" }}]"
-        } else if (mode is ProxyTargetMode.OfficialIos && MOBILE_IOS_BRIDGE_PATH_REGEX.matches(path)) {
+        } else if (mode is ProxyTargetMode.OfficialIos && IOS_AUTH_BRIDGE_PATH_REGEX.matches(path)) {
             val isFormPost = method.equals("POST", ignoreCase = true) &&
                 reqBody.isNotEmpty() &&
                 findHeader(headers, "content-type").orEmpty()
@@ -332,7 +338,7 @@ internal class MpayProxyServer(context: Context) {
             if (!isFormPost || getQueryParam(query, "app_channel") != null) {
                 forwardTarget = replaceQueryParam(forwardTarget, "app_channel", IOS_APP_CHANNEL)
             }
-            rewriteNote = " [iOS关联: cv=$iosCv, app_channel=$IOS_APP_CHANNEL]"
+            rewriteNote = " [iOS登录: cv=$iosCv, app_channel=$IOS_APP_CHANNEL]"
         }
         val t0 = System.currentTimeMillis()
         val modeTag = mode.displayName
@@ -352,13 +358,13 @@ internal class MpayProxyServer(context: Context) {
         ProxyLog.add("[$modeTag] $method $path$rewriteNote -> HTTP ${up.statusCode} (${up.body.size}B, ${dt}ms)$errHint")
 
         // Permanent QR code login entry in ALL modes (matches netease-android behavior)
+        val isIosTarget = mode is ProxyTargetMode.OfficialIos || channel == ChannelType.APPLE
         if (up.statusCode == 200 && CONFIG_PATH_REGEX.matches(path)) {
-            val isOfficialIos = mode is ProxyTargetMode.OfficialIos
             val configCv = getQueryParam(query, "cv")
                 ?: extractCvFromUserAgent(findHeader(headers, "user-agent"))
             val patched = patchConfig(
                 origBytes = up.body,
-                legacyMuMuIosFallback = isOfficialIos && isLegacyMpayVersion(configCv),
+                legacyMuMuIosFallback = isIosTarget && isLegacyMpayVersion(configCv),
             )
             writeResponse(out, up.statusCode, "application/json; charset=utf-8", patched)
             return
@@ -368,20 +374,21 @@ internal class MpayProxyServer(context: Context) {
             val patched = patchLoginMethods(
                 origBytes = up.body,
                 channelBridgeActive = channelArmed,
+                enableAppleWebLogin = mode is ProxyTargetMode.OfficialIos,
             )
             writeResponse(out, up.statusCode, "application/json; charset=utf-8", patched)
             return
         }
 
         // Official iOS / Android platform rewrite (allows same-account live switching without deleting account)
-        if ((mode is ProxyTargetMode.OfficialIos || mode is ProxyTargetMode.OfficialAndroid) &&
+        if ((isIosTarget || mode is ProxyTargetMode.OfficialAndroid) &&
             (up.statusCode == 200 || up.statusCode == 201) &&
             up.body.isNotEmpty()
         ) {
             val isQrExchange = path.endsWith("/api/users/login/qrcode/exchange_token")
             val persistAccount = !isQrExchange || current?.persistQrLogin == true
-            val targetClientType = if (mode is ProxyTargetMode.OfficialIos) 2 else 1
-            val tag = if (mode is ProxyTargetMode.OfficialIos) "iOS" else "安卓"
+            val targetClientType = if (isIosTarget) 2 else 1
+            val tag = if (isIosTarget) "iOS" else "安卓"
             val maybePatched = patchOfficialPlatformIfPresent(
                 origBytes = up.body,
                 path = path,
@@ -462,6 +469,34 @@ internal class MpayProxyServer(context: Context) {
             ProxyLog.add("[DBG] $path 解析异常: ${err.message}")
         }
         origBytes
+    }
+
+    private fun buildAppleExchangeUserJson(session: ChannelSession, persistAccount: Boolean): String {
+        val pcExt = JSONObject().apply {
+            put("src_client_type", 2)
+            put("is_remember", false)
+            if (persistAccount) {
+                put("is_from_ticket_login", true)
+            }
+        }
+        val user = JSONObject().apply {
+            put("id", session.uid)
+            put("token", session.session)
+            put("login_channel", "netease")
+            put("login_type", 22)
+            put("client_username", session.nick)
+            put("display_username", session.nick)
+            put("nickname", session.nick)
+            put("need_mask", false)
+            put("realname_status", session.extraSauth["realname_status"]?.toIntOrNull() ?: 1)
+            put("realname_verify_status", session.extraSauth["realname_verify_status"]?.toIntOrNull() ?: 2)
+            put("need_aas", false)
+            put("mobile_bind_status", session.extraSauth["mobile_bind_status"]?.toIntOrNull() ?: 0)
+            put("related_login_status", session.extraSauth["related_login_status"]?.toIntOrNull() ?: 0)
+            put("force_realname", 0)
+            put("pc_ext_info", pcExt)
+        }
+        return JSONObject().put("user", user).toString()
     }
 
     private fun buildChannelExchangeUserJson(session: ChannelSession): String {
@@ -581,11 +616,24 @@ internal class MpayProxyServer(context: Context) {
     private fun patchLoginMethods(
         origBytes: ByteArray,
         channelBridgeActive: Boolean,
+        enableAppleWebLogin: Boolean,
     ): ByteArray = runCatching {
         val root = JSONObject(String(origBytes, StandardCharsets.UTF_8))
         root.put("expire_time", 0)
 
         val entrance = root.optJSONArray("entrance") ?: JSONArray().also { root.put("entrance", it) }
+        var hasAppleMethod = false
+        for (g in 0 until entrance.length()) {
+            val grp = entrance.optJSONArray(g) ?: continue
+            for (i in 0 until grp.length()) {
+                if (grp.optJSONObject(i)?.optInt("type", -1) == 22) {
+                    hasAppleMethod = true
+                    break
+                }
+            }
+            if (hasAppleMethod) break
+        }
+
         val firstGroup = if (entrance.length() > 0) entrance.optJSONArray(0) else null
         var existingQr: JSONObject? = null
         val others = ArrayList<Any>()
@@ -620,6 +668,19 @@ internal class MpayProxyServer(context: Context) {
         if (!channelBridgeActive) {
             rebuilt.put(qrMethod)
         }
+        if (enableAppleWebLogin && !hasAppleMethod) {
+            rebuilt.put(
+                JSONObject().apply {
+                    put("login_url", "")
+                    put("name", "通过Apple登录")
+                    put("icon_url", "")
+                    put("text_color", "")
+                    put("hot", false)
+                    put("type", 22)
+                    put("icon_url_large", "")
+                },
+            )
+        }
         entrance.put(0, rebuilt)
 
         val config = root.optJSONObject("config") ?: JSONObject().also { root.put("config", it) }
@@ -633,9 +694,25 @@ internal class MpayProxyServer(context: Context) {
                 },
             )
         }
+        if (enableAppleWebLogin && !config.has("22")) {
+            config.put(
+                "22",
+                JSONObject().apply {
+                    put("bind_guest", false)
+                    put("binding", false)
+                    put("select_platforms", JSONArray())
+                    put("user_icon_url", "")
+                    put("mobile_related_login", false)
+                    put("welcome_icon_url", "")
+                },
+            )
+        }
         ProxyLog.add(
-            if (channelBridgeActive) "<< 常驻扫码已置顶 (/login_methods: 渠道服秒登)"
-            else "<< 常驻扫码已注入 (/login_methods: 扫码登录)",
+            when {
+                channelBridgeActive -> "<< 常驻扫码已置顶 (/login_methods: 渠道服秒登)"
+                enableAppleWebLogin -> "<< 常驻扫码+Apple登录已注入 (/login_methods)"
+                else -> "<< 常驻扫码已注入 (/login_methods: 扫码登录)"
+            },
         )
         root.toString().toByteArray(StandardCharsets.UTF_8)
     }.getOrElse { err ->
@@ -870,9 +947,9 @@ internal class MpayProxyServer(context: Context) {
         private const val MAX_HEADER_LINE_BYTES = 8 * 1024
         private const val MAX_REQ_BODY_BYTES = 512 * 1024
         private val CONFIG_PATH_REGEX = Regex("^/mpay/games/[^/]+/config$")
-        private val LOGIN_METHODS_PATH_REGEX = Regex("^/mpay/games/[^/]+/login_methods$")
-        private val MOBILE_IOS_BRIDGE_PATH_REGEX =
-            Regex("^/mpay/api/users/login/mobile/(verify_sms|verify_one_click|finish)$")
+        private val LOGIN_METHODS_PATH_REGEX = Regex("^/mpay/games/([^/]+)/login_methods$")
+        private val IOS_AUTH_BRIDGE_PATH_REGEX =
+            Regex("^/mpay/api/users/login/(mobile/(verify_sms|verify_one_click|finish)|apple/auth)$")
         private val UA_CV_REGEX = Regex("NeteaseMobileGame/([aAiIcC]?\\d+(?:\\.\\d+)*)")
     }
 }

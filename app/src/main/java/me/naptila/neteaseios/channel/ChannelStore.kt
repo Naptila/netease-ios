@@ -54,6 +54,7 @@ internal object ChannelStore {
         ChannelType.M233 -> (cred.optString("gpUin").isNotBlank() && cred.optString("gpToken").isNotBlank()) ||
             (cred.optString("m233Uuid").isNotBlank() && cred.optString("m233SessionId").isNotBlank())
         ChannelType.GUOPAN -> cred.optString("uin").isNotBlank() && cred.optString("token").isNotBlank()
+        ChannelType.APPLE -> cred.optString("uid").isNotBlank() && cred.optString("token").isNotBlank()
     }
 
     private fun deriveAccountId(channel: ChannelType, cred: JSONObject): String {
@@ -77,6 +78,7 @@ internal object ChannelStore {
             ChannelType.M233 -> cred.optString("gpUin")
                 .ifBlank { cred.optString("m233Uuid") }
             ChannelType.GUOPAN -> cred.optString("uin")
+            ChannelType.APPLE -> cred.optString("uid")
         }
         return raw.ifBlank {
             cred.optString("_accountId").ifBlank { "legacy_${channel.id}" }

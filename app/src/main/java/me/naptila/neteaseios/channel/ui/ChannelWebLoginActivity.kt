@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -28,6 +29,7 @@ import me.naptila.neteaseios.channel.ChannelType
 import me.naptila.neteaseios.channel.GameChannelCatalog
 import me.naptila.neteaseios.channel.QrPollResult
 import me.naptila.neteaseios.channel.net.ChannelHttp
+import me.naptila.neteaseios.channel.provider.AppleChannelProvider
 import me.naptila.neteaseios.channel.provider.BaiduChannelProvider
 import me.naptila.neteaseios.channel.provider.M233ChannelProvider
 import me.naptila.neteaseios.channel.provider.M4399ChannelProvider
@@ -61,6 +63,11 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
     private var pendingObservedCallbackId: String? = null
     private var pendingCallExecutorCallbackId: String? = null
     private var pendingCallExecutorBusinessId: String = ""
+
+    // Apple MPay WebView login state
+    private var appleDevState: AppleChannelProvider.AppleDeviceState? = null
+    private var appleGameId: String = ""
+    private var appleJfGameId: String = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -182,6 +189,9 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                 val dev = oppoDevState ?: OppoChannelProvider.ensureDevice(this, gameKey).also { oppoDevState = it }
                 wv.addJavascriptInterface(OppoNativeBridge(dev, isPopup), "HeytapNativeApi")
             }
+            ChannelType.APPLE -> {
+                wv.addJavascriptInterface(AppleMpayBridge(), "NeteaseAppleWebBridge")
+            }
             else -> Unit
         }
 
@@ -189,7 +199,24 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(wv, true)
 
-        wv.webChromeClient = WebChromeClient()
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                super.onProgressChanged(view, newProgress)
+                if (!isPopup && channel == ChannelType.APPLE && view != null && newProgress >= 80) {
+                    maybeInjectAppleMpayBridge(view, view.url)
+                }
+            }
+
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                if (!isPopup && channel == ChannelType.APPLE && isNetEaseMkeyUrl(url) && !message.isNullOrBlank()) {
+                    if (handleAppleMpayAlertPayload(message)) {
+                        result?.confirm()
+                        return true
+                    }
+                }
+                return super.onJsAlert(view, url, message, result)
+            }
+        }
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (isPopup) return false
@@ -232,6 +259,8 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                     handleNavigationUrl(u)
                 } else if (channel == ChannelType.BAIDU) {
                     checkBaiduCookies(u)
+                } else if (channel == ChannelType.APPLE) {
+                    maybeInjectAppleMpayBridge(view, u)
                 }
             }
         }
@@ -285,6 +314,31 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
             ChannelType.M233 -> {
                 statusView.text = "请在下方完成 233 乐园账号授权"
                 wv.loadUrl(M233ChannelProvider.buildLoginUrl(config))
+            }
+            ChannelType.APPLE -> {
+                statusView.text = "正在初始化 Apple ID 网页登录..."
+                val gid = config.get("game_id").ifBlank { gameKey }
+                val jfGid = config.get("jf_game_id").ifBlank { GameChannelCatalog.normalizeShortGameId(gid) }
+                appleGameId = gid
+                appleJfGameId = jfGid
+                Thread {
+                    runCatching {
+                        val dev = AppleChannelProvider.ensureDevice(this, gameKey, gid, jfGid)
+                        appleDevState = dev
+                        AppleChannelProvider.buildWebLoginUrl(gid, jfGid, dev.deviceId)
+                    }.onSuccess { loginUrl ->
+                        runOnUiThread {
+                            statusView.text = "请在下方使用 Apple ID 登录（完成后自动返回）"
+                            wv.loadUrl(loginUrl)
+                        }
+                    }.onFailure { err ->
+                        ProxyLog.add("[Apple] 初始化网页登录失败: ${err.message}")
+                        runOnUiThread {
+                            statusView.text = "初始化失败: ${err.message}"
+                            Toast.makeText(this, err.message ?: "初始化失败", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.start()
             }
             else -> finish()
         }
@@ -797,6 +851,111 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
         }.start()
     }
 
+    // ── Apple ID (NetEase MPay WebView JSBridge) ────────────────────────
+
+    private fun isNetEaseMkeyUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val host = runCatching { Uri.parse(url).host.orEmpty() }.getOrDefault("")
+        return host.equals("service.mkey.163.com", ignoreCase = true)
+    }
+
+    private fun maybeInjectAppleMpayBridge(view: WebView, url: String?) {
+        if (!isNetEaseMkeyUrl(url)) return
+        view.evaluateJavascript(APPLE_MPAY_JS_BRIDGE_SHIM, null)
+    }
+
+    private fun handleAppleMpayAlertPayload(raw: String): Boolean {
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return false
+        val method = obj.optString("method")
+        val arg1 = obj.optString("arg1")
+        return when (method) {
+            "onUserLogin", "onVerify" -> {
+                if (arg1.isNotBlank()) completeApple(arg1)
+                true
+            }
+            "onError" -> {
+                runOnUiThread {
+                    statusView.text = "Apple 授权异常 (code=$arg1)"
+                }
+                true
+            }
+            "closeWindow" -> {
+                runOnUiThread { if (!handled.get()) finish() }
+                true
+            }
+            "toast", "alert" -> {
+                if (arg1.isNotBlank()) {
+                    runOnUiThread { Toast.makeText(this, arg1, Toast.LENGTH_SHORT).show() }
+                }
+                true
+            }
+            else -> false
+        }
+    }
+
+    private inner class AppleMpayBridge {
+        @JavascriptInterface
+        fun onUserLogin(userJson: String?) {
+            if (!userJson.isNullOrBlank()) {
+                completeApple(userJson)
+            }
+        }
+
+        @JavascriptInterface
+        fun onVerify(userJson: String?) {
+            if (!userJson.isNullOrBlank()) {
+                completeApple(userJson)
+            }
+        }
+
+        @JavascriptInterface
+        fun onError(code: String?) {
+            runOnUiThread {
+                statusView.text = "Apple 授权异常 (code=${code.orEmpty()})"
+            }
+        }
+
+        @JavascriptInterface
+        fun onToast(msg: String?) {
+            if (!msg.isNullOrBlank()) {
+                runOnUiThread { Toast.makeText(this@ChannelWebLoginActivity, msg, Toast.LENGTH_SHORT).show() }
+            }
+        }
+
+        @JavascriptInterface
+        fun closeWindow() {
+            runOnUiThread { if (!handled.get()) finish() }
+        }
+    }
+
+    private fun completeApple(rawUserJson: String) {
+        val dev = appleDevState ?: return
+        if (!handled.compareAndSet(false, true)) return
+        runOnUiThread { statusView.text = "已捕获 Apple ID 授权，正在保存账号..." }
+        Thread {
+            runCatching {
+                AppleChannelProvider.completeWebLogin(
+                    context = this,
+                    gameKey = gameKey,
+                    gameId = appleGameId,
+                    jfGameId = appleJfGameId,
+                    device = dev,
+                    rawUserJson = rawUserJson,
+                )
+            }.onSuccess { nick ->
+                ProxyLog.add("[Apple] 网页登录成功: $nick")
+                runOnUiThread { finishWithSuccess(nick) }
+            }.onFailure { err ->
+                handled.set(false)
+                ProxyLog.add("[Apple] 解析授权结果失败: ${err.message}")
+                runOnUiThread {
+                    statusView.text = "Apple 授权失败: ${err.message}"
+                    Toast.makeText(this, err.message ?: "Apple 授权失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     private fun finishWithSuccess(nick: String) {
         Toast.makeText(this, "${channel.displayName} 登录成功：$nick", Toast.LENGTH_SHORT).show()
         setResult(
@@ -821,6 +980,34 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
     }
 
     companion object {
+        private val APPLE_MPAY_JS_BRIDGE_SHIM = """
+            (function(){
+              if (window.__neteaseAppleBridgeInjected) return;
+              window.__neteaseAppleBridgeInjected = true;
+              var toStr = function(v){ return (typeof v === 'string') ? v : JSON.stringify(v); };
+              window.NeteaseMpayJSBridge = window.NeteaseMpayJSBridge || {};
+              window.NeteaseMpayJSBridge.Common = {
+                getConfig: function(cb){
+                  try { if (cb && cb.success) cb.success('{"orientation":0,"version":"5.19.2","debug_mode":false,"app_type":"ios"}'); } catch(e){}
+                },
+                onUserLogin: function(u){ try { window.NeteaseAppleWebBridge.onUserLogin(toStr(u)); } catch(e){} },
+                onVerify: function(u){ try { window.NeteaseAppleWebBridge.onVerify(toStr(u)); } catch(e){} },
+                onError: function(c){ try { window.NeteaseAppleWebBridge.onError(String(c)); } catch(e){} },
+                closeWindow: function(){ try { window.NeteaseAppleWebBridge.closeWindow(); } catch(e){} },
+                toast: function(m){ try { window.NeteaseAppleWebBridge.onToast(String(m)); } catch(e){} },
+                alert: function(m){ try { window.NeteaseAppleWebBridge.onToast(String(m)); } catch(e){} },
+                changeNavigationTitle: function(){},
+                setBackButton: function(){},
+                onReady: function(){}
+              };
+              try {
+                var ev = document.createEvent('Events');
+                ev.initEvent('NeteaseMpayJSBridgeReady', true, true);
+                document.dispatchEvent(ev);
+              } catch(e){}
+            })();
+        """.trimIndent()
+
         const val EXTRA_CHANNEL_ID = "extra_channel_id"
         const val EXTRA_PACKAGE_NAME = "extra_package_name"
         const val EXTRA_GAME_ID = "extra_game_id"

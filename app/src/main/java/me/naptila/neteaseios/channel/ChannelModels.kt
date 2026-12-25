@@ -18,6 +18,14 @@ internal enum class ChannelType(
     val description: String,
     val authKind: ChannelAuthKind,
 ) {
+    APPLE(
+        id = "apple",
+        loginChannel = "netease",
+        displayName = "Apple ID（iOS）",
+        shortName = "Apple ID",
+        description = "内置网页登录 Apple ID，游戏内扫码一步直进 iOS 官服，支持多账号切换",
+        authKind = ChannelAuthKind.WEBVIEW,
+    ),
     M4399(
         id = "4399com",
         loginChannel = "4399com",
@@ -191,6 +199,8 @@ internal data class ChannelConfig(
         ChannelType.GUOPAN ->
             get("app_id").isNotBlank() &&
                 get("app_key").length == 16
+        ChannelType.APPLE ->
+            getBoolean("enabled", true) && get("game_id").isNotBlank()
     }
 
     fun toJson(): JSONObject {
@@ -309,6 +319,11 @@ internal data class ChannelConfig(
                 "package_name" to "渠道包名 (如 com.netease.dwrg.guopan)",
                 "sdk_version" to "SDK 版本 (默认 4.7.1.1)",
             )
+            ChannelType.APPLE -> listOf(
+                "enabled" to "是否启用 (true / false)",
+                "game_id" to "网易 Game ID (如 ma75 / h55)",
+                "jf_game_id" to "短 Game ID (可选)",
+            )
         }
 
         fun defaultSdkVersion(channel: ChannelType): String = when (channel) {
@@ -324,6 +339,7 @@ internal data class ChannelConfig(
             ChannelType.EWAN -> "5.1.1"
             ChannelType.M233 -> "4.7.1.1"
             ChannelType.GUOPAN -> "4.7.1.1"
+            ChannelType.APPLE -> "5.19.2"
         }
 
         fun fromJson(channel: ChannelType, obj: JSONObject, isCustom: Boolean): ChannelConfig {

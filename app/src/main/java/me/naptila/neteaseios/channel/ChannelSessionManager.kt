@@ -1,6 +1,7 @@
 package me.naptila.neteaseios.channel
 
 import android.content.Context
+import me.naptila.neteaseios.channel.provider.AppleChannelProvider
 import me.naptila.neteaseios.channel.provider.BaiduChannelProvider
 import me.naptila.neteaseios.channel.provider.BilibiliChannelProvider
 import me.naptila.neteaseios.channel.provider.EwanChannelProvider
@@ -34,6 +35,7 @@ internal object ChannelSessionManager {
         ChannelType.EWAN -> EwanChannelProvider.prepareSession(context, gameKey, config)
         ChannelType.M233 -> M233ChannelProvider.prepareSession(context, gameKey, config)
         ChannelType.GUOPAN -> GuopanChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.APPLE -> AppleChannelProvider.prepareSession(context, gameKey, config)
     }
 
     fun sendSms(

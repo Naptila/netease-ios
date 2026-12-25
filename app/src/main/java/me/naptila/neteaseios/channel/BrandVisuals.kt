@@ -46,6 +46,7 @@ internal object BrandVisuals {
         ChannelType.EWAN -> BrandVisual(R.drawable.ic_brand_ewan, true, 0xFFCA8A04.toInt(), 0xFFFACC15.toInt(), 0)
         ChannelType.M233 -> BrandVisual(R.drawable.ic_brand_233, true, 0xFFFF6600.toInt(), 0xFFFB923C.toInt(), 0)
         ChannelType.GUOPAN -> BrandVisual(R.drawable.ic_brand_guopan, true, 0xFF00B894.toInt(), 0xFF34D399.toInt(), 0)
+        ChannelType.APPLE -> OFFICIAL_IOS
     }
 
     fun forMode(mode: ProxyTargetMode): BrandVisual = when (mode) {

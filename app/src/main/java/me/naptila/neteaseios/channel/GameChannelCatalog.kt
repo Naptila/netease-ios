@@ -521,16 +521,40 @@ internal object GameChannelCatalog {
         detectedGameId: String?,
         channel: ChannelType,
     ): ChannelConfig? {
+        val gameId = resolveGameIdForPackage(context, packageName, detectedGameId)
         val custom = ChannelStore.loadCustomConfig(context, packageName, channel)
-        if (custom != null) return custom
+        if (custom != null) {
+            return enrichAppleConfig(custom, gameId, detectedGameId)
+        }
 
         val catalog = loadCatalog(context).games
-        val gameId = resolveGameIdForPackage(context, packageName, detectedGameId)
         val entry = catalog[gameId]
-            ?: catalog.values.firstOrNull { it.packages.contains(packageName) }
+            ?: catalog.values.firstOrNull { packageName.isNotBlank() && it.packages.contains(packageName) }
             ?: return null
         val raw = entry.channels[channel.catalogKey] ?: return null
-        return ChannelConfig.fromJson(channel, raw, isCustom = false)
+        val parsed = ChannelConfig.fromJson(channel, raw, isCustom = false)
+        return enrichAppleConfig(parsed, entry.gameId, detectedGameId)
+    }
+
+    private fun enrichAppleConfig(
+        config: ChannelConfig,
+        catalogGameId: String,
+        detectedGameId: String?,
+    ): ChannelConfig? {
+        if (config.channel != ChannelType.APPLE) return config
+        if (!config.getBoolean("enabled", true)) return null
+        val shortId = config.get("jf_game_id").ifBlank { normalizeShortGameId(catalogGameId) }
+        val effectiveGameId = config.get("game_id")
+            .ifBlank { detectedGameId?.trim().orEmpty() }
+            .ifBlank { catalogGameId }
+        if (effectiveGameId.isBlank()) return null
+        val merged = LinkedHashMap(config.params)
+        merged["enabled"] = "true"
+        merged["game_id"] = effectiveGameId
+        if (shortId.isNotBlank()) {
+            merged["jf_game_id"] = shortId
+        }
+        return config.copy(params = merged)
     }
 
     fun resolveQrCreateParams(
