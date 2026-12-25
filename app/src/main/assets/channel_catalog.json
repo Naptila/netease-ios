@@ -1,10 +1,10 @@
 {
-  "version": "2.2.1",
+  "version": "2.2.2",
   "min_app_version": "2.1.0",
   "config_version": 12,
   "updated_at": "2026-12-25",
-  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.2.1.apk",
-  "changelog": "- 新增「快手渠道服」支持（内置网页完成快手授权登录、自动续期与多账号切换），首批适配《蛋仔派对》",
+  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.2.2.apk",
+  "changelog": "- 修复内置网页登录页（Apple ID、4399、VIVO、OPPO、QQ、百度、233 乐园、快手、华为/荣耀网页授权）顶部栏与系统状态栏重叠、底部内容被导航栏或软键盘遮挡的问题，并优化顶栏关闭按钮样式",
   "games": {
     "ba2": {
       "package": "com.netease.ms",

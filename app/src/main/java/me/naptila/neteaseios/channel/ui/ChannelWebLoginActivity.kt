@@ -4,8 +4,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -17,12 +19,15 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import me.naptila.neteaseios.channel.ChannelConfig
 import me.naptila.neteaseios.channel.ChannelSessionManager
 import me.naptila.neteaseios.channel.ChannelType
@@ -70,8 +75,19 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
     private var appleGameId: String = ""
     private var appleJfGameId: String = ""
 
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics,
+        ).toInt()
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
 
         val chId = intent.getStringExtra(EXTRA_CHANNEL_ID)
@@ -100,26 +116,36 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
             setBackgroundColor(Color.WHITE)
         }
 
+        val headerPadH = dp(16)
+        val headerPadV = dp(10)
         val headerBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Color.parseColor("#1D4ED8"))
-            setPadding(24, 24, 24, 24)
+            setPadding(headerPadH, headerPadV, headerPadH, headerPadV)
         }
 
         statusView = TextView(this).apply {
             text = "正在加载 ${channel.displayName} 登录页..."
             textSize = 13f
             setTextColor(Color.WHITE)
+            setPadding(0, 0, dp(12), 0)
         }
         headerBar.addView(
             statusView,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
         )
 
-        val closeBtn = Button(this).apply {
+        val closeBtn = TextView(this).apply {
             text = "关闭"
-            textSize = 12f
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(56, 255, 255, 255))
+                cornerRadius = dp(8).toFloat()
+            }
             setOnClickListener { finish() }
         }
         headerBar.addView(
@@ -156,7 +182,29 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
             container,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
         )
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val sysBars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            headerBar.setPadding(
+                headerPadH + sysBars.left,
+                headerPadV + sysBars.top,
+                headerPadH + sysBars.right,
+                headerPadV,
+            )
+            container.setPadding(
+                sysBars.left,
+                0,
+                sysBars.right,
+                maxOf(sysBars.bottom, ime.bottom),
+            )
+            insets
+        }
+
         setContentView(root)
+        ViewCompat.requestApplyInsets(root)
 
         val freshSession = intent.getBooleanExtra(EXTRA_FRESH_SESSION, true)
         if (freshSession) {
@@ -500,16 +548,23 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Color.parseColor("#334155"))
-            setPadding(24, 16, 24, 16)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
         }
         val title = TextView(this).apply {
             text = "OPPO 安全校验"
             textSize = 13f
             setTextColor(Color.WHITE)
         }
-        val backBtn = Button(this).apply {
+        val backBtn = TextView(this).apply {
             text = "返回"
-            textSize = 12f
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(56, 255, 255, 255))
+                cornerRadius = dp(8).toFloat()
+            }
             setOnClickListener {
                 val obsCb = pendingObservedCallbackId
                 pendingObservedCallbackId = null
