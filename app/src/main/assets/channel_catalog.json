@@ -1,10 +1,10 @@
 {
-  "version": "2.1.4",
+  "version": "2.1.5",
   "min_app_version": "2.1.0",
   "config_version": 10,
-  "updated_at": "2026-12-23",
-  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.1.4.apk",
-  "changelog": "- 新增「233 乐园渠道服」直连模式支持，适配《光·遇》233 乐园渠道服（自动兼容直连与联运游戏配置）",
+  "updated_at": "2026-12-25",
+  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.1.5.apk",
+  "changelog": "- 新增「iOS 官服」模式手机号关联 Apple ID 登录支持：通过短信验证码或本机号码一键登录时，可正常展示并登录手机号关联的 Apple ID 账号\n- 修复新版游戏在「iOS 官服」模式下「本机号码一键登录」入口被隐藏的问题，同时保留旧版游戏兼容\n- 清理已转服停运的冗余渠道配置（《第五人格》果盘/百度/233/益玩、《光·遇》OPPO）",
   "games": {
     "ba2": {
       "package": "com.netease.ms",

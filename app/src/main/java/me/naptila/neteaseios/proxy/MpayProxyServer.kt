@@ -284,11 +284,12 @@ internal class MpayProxyServer(context: Context) {
         // ── Forward to real service.mkey.163.com ────────────────────────
         var forwardTarget = target
         var forwardBody = reqBody
-        var qrRewriteNote = ""
+        var rewriteNote = ""
         if (path.endsWith("/api/qrcode/create_login")) {
             val isFormPost = method.equals("POST", ignoreCase = true) &&
                 reqBody.isNotEmpty() &&
-                headers["content-type"].orEmpty().contains("application/x-www-form-urlencoded", ignoreCase = true)
+                findHeader(headers, "content-type").orEmpty()
+                    .contains("application/x-www-form-urlencoded", ignoreCase = true)
             val rawBodyStr = if (isFormPost) String(reqBody, StandardCharsets.UTF_8) else ""
             val reqGameId = current?.detectedGameId?.takeIf { it.isNotBlank() }
                 ?: getQueryParam(query, "game_id")
@@ -311,11 +312,31 @@ internal class MpayProxyServer(context: Context) {
                     forwardTarget = replaceQueryParam(forwardTarget, k, v)
                 }
             }
-            qrRewriteNote = " [${paramsToApply.entries.joinToString(", ") { "${it.key}=${it.value}" }}]"
+            rewriteNote = " [${paramsToApply.entries.joinToString(", ") { "${it.key}=${it.value}" }}]"
+        } else if (mode is ProxyTargetMode.OfficialIos && MOBILE_IOS_BRIDGE_PATH_REGEX.matches(path)) {
+            val isFormPost = method.equals("POST", ignoreCase = true) &&
+                reqBody.isNotEmpty() &&
+                findHeader(headers, "content-type").orEmpty()
+                    .contains("application/x-www-form-urlencoded", ignoreCase = true)
+            val rawBodyStr = if (isFormPost) String(reqBody, StandardCharsets.UTF_8) else ""
+            val origCv = getQueryParam(rawBodyStr, "cv") ?: getQueryParam(query, "cv")
+            val iosCv = toIosClientVersion(origCv)
+            if (isFormPost) {
+                var bodyStr = replaceFormParam(rawBodyStr, "cv", iosCv)
+                bodyStr = replaceFormParam(bodyStr, "app_channel", IOS_APP_CHANNEL)
+                forwardBody = bodyStr.toByteArray(StandardCharsets.UTF_8)
+            }
+            if (!isFormPost || getQueryParam(query, "cv") != null) {
+                forwardTarget = replaceQueryParam(forwardTarget, "cv", iosCv)
+            }
+            if (!isFormPost || getQueryParam(query, "app_channel") != null) {
+                forwardTarget = replaceQueryParam(forwardTarget, "app_channel", IOS_APP_CHANNEL)
+            }
+            rewriteNote = " [iOS关联: cv=$iosCv, app_channel=$IOS_APP_CHANNEL]"
         }
         val t0 = System.currentTimeMillis()
         val modeTag = mode.displayName
-        ProxyLog.add(">> [$modeTag] $method $path$qrRewriteNote")
+        ProxyLog.add(">> [$modeTag] $method $path$rewriteNote")
         val up = forwardToUpstream(method, forwardTarget, headers, forwardBody)
         val dt = System.currentTimeMillis() - t0
         val errHint = if (up.statusCode >= 400 && up.body.isNotEmpty() && path.contains("/qrcode/")) {
@@ -328,20 +349,26 @@ internal class MpayProxyServer(context: Context) {
         } else {
             ""
         }
-        ProxyLog.add("[$modeTag] $method $path$qrRewriteNote -> HTTP ${up.statusCode} (${up.body.size}B, ${dt}ms)$errHint")
+        ProxyLog.add("[$modeTag] $method $path$rewriteNote -> HTTP ${up.statusCode} (${up.body.size}B, ${dt}ms)$errHint")
 
         // Permanent QR code login entry in ALL modes (matches netease-android behavior)
         if (up.statusCode == 200 && CONFIG_PATH_REGEX.matches(path)) {
+            val isOfficialIos = mode is ProxyTargetMode.OfficialIos
+            val configCv = getQueryParam(query, "cv")
+                ?: extractCvFromUserAgent(findHeader(headers, "user-agent"))
             val patched = patchConfig(
                 origBytes = up.body,
-                forceIosPlatform = mode is ProxyTargetMode.OfficialIos,
+                legacyMuMuIosFallback = isOfficialIos && isLegacyMpayVersion(configCv),
             )
             writeResponse(out, up.statusCode, "application/json; charset=utf-8", patched)
             return
         }
 
         if (up.statusCode == 200 && LOGIN_METHODS_PATH_REGEX.matches(path)) {
-            val patched = patchLoginMethods(up.body, channelBridgeActive = channelArmed)
+            val patched = patchLoginMethods(
+                origBytes = up.body,
+                channelBridgeActive = channelArmed,
+            )
             writeResponse(out, up.statusCode, "application/json; charset=utf-8", patched)
             return
         }
@@ -484,7 +511,10 @@ internal class MpayProxyServer(context: Context) {
         return JSONObject().put("user", user).toString()
     }
 
-    private fun patchConfig(origBytes: ByteArray, forceIosPlatform: Boolean): ByteArray = runCatching {
+    private fun patchConfig(
+        origBytes: ByteArray,
+        legacyMuMuIosFallback: Boolean,
+    ): ByteArray = runCatching {
         val root = JSONObject(String(origBytes, StandardCharsets.UTF_8))
         val cfg = root.optJSONObject("game")?.optJSONObject("config")
         if (cfg != null) {
@@ -510,9 +540,11 @@ internal class MpayProxyServer(context: Context) {
                 patchQrObj(created)
                 modules.put("login.qrcode", created)
             }
-            // Legacy MPay (e.g. 5.6.0) discards pc_ext_info.src_client_type when login_channel == "netease",
-            // and falls back to MuMu force_use_platform when ad_platform_list matches ro.build.id.
-            if (forceIosPlatform) {
+            // Legacy MPay (< 5.10, e.g. 5.6.0 in yysbwp) discards pc_ext_info.src_client_type when
+            // login_channel == "netease" and needs MuMu force_use_platform via ad_platform_list.
+            // Do NOT inject ad_platform_list on modern MPay (>= 5.10), otherwise MPay treats the phone
+            // as an emulator (K.a() == true) and disables carrier one-click login (QuickLogin).
+            if (legacyMuMuIosFallback) {
                 val adPlatformList = cfg.optJSONObject("ad_platform_list")
                     ?: JSONObject().also { cfg.put("ad_platform_list", it) }
                 val buildId = Build.ID.orEmpty().trim()
@@ -531,7 +563,7 @@ internal class MpayProxyServer(context: Context) {
             }
         }
         ProxyLog.add(
-            if (forceIosPlatform) "<< 常驻扫码已启用 (/config, 含旧版 iOS 平台兼容)"
+            if (legacyMuMuIosFallback) "<< 常驻扫码已启用 (/config, 含旧版 iOS 平台兼容)"
             else "<< 常驻扫码已启用 (/config)",
         )
         root.toString().toByteArray(StandardCharsets.UTF_8)
@@ -546,7 +578,10 @@ internal class MpayProxyServer(context: Context) {
         (get.invoke(null, key, "") as? String).orEmpty().trim()
     }.getOrDefault("")
 
-    private fun patchLoginMethods(origBytes: ByteArray, channelBridgeActive: Boolean): ByteArray = runCatching {
+    private fun patchLoginMethods(
+        origBytes: ByteArray,
+        channelBridgeActive: Boolean,
+    ): ByteArray = runCatching {
         val root = JSONObject(String(origBytes, StandardCharsets.UTF_8))
         root.put("expire_time", 0)
 
@@ -751,6 +786,39 @@ internal class MpayProxyServer(context: Context) {
         return bos.toByteArray()
     }
 
+    private fun findHeader(headers: Map<String, String>, name: String): String? {
+        for ((k, v) in headers) {
+            if (k.equals(name, ignoreCase = true)) {
+                return v
+            }
+        }
+        return null
+    }
+
+    private fun extractCvFromUserAgent(userAgent: String?): String? {
+        if (userAgent.isNullOrBlank()) return null
+        return UA_CV_REGEX.find(userAgent)?.groupValues?.getOrNull(1)
+    }
+
+    private fun isLegacyMpayVersion(rawCv: String?): Boolean {
+        val clean = rawCv?.trim().orEmpty().dropWhile { !it.isDigit() }
+        if (clean.isEmpty()) return false
+        val parts = clean.split('.')
+        val major = parts.getOrNull(0)?.toIntOrNull() ?: return false
+        val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        return major < 5 || (major == 5 && minor < 10)
+    }
+
+    private fun toIosClientVersion(rawCv: String?): String {
+        val trimmed = rawCv?.trim().orEmpty()
+        return when {
+            trimmed.isEmpty() -> DEFAULT_IOS_MPAY_CV
+            trimmed.startsWith("i", ignoreCase = true) -> "i" + trimmed.substring(1)
+            trimmed.startsWith("a", ignoreCase = true) -> "i" + trimmed.substring(1)
+            else -> DEFAULT_IOS_MPAY_CV
+        }
+    }
+
     private fun replaceFormParam(rawParams: String, key: String, value: String): String {
         val encodedValue = Uri.encode(value)
         val parts = if (rawParams.isEmpty()) mutableListOf() else rawParams.split('&').toMutableList()
@@ -797,9 +865,14 @@ internal class MpayProxyServer(context: Context) {
     companion object {
         private const val UPSTREAM_ORIGIN = "https://service.mkey.163.com"
         private const val MPAY_QR_CV = "c3.15.0"
+        private const val DEFAULT_IOS_MPAY_CV = "i5.19.2"
+        private const val IOS_APP_CHANNEL = "app_store"
         private const val MAX_HEADER_LINE_BYTES = 8 * 1024
         private const val MAX_REQ_BODY_BYTES = 512 * 1024
         private val CONFIG_PATH_REGEX = Regex("^/mpay/games/[^/]+/config$")
         private val LOGIN_METHODS_PATH_REGEX = Regex("^/mpay/games/[^/]+/login_methods$")
+        private val MOBILE_IOS_BRIDGE_PATH_REGEX =
+            Regex("^/mpay/api/users/login/mobile/(verify_sms|verify_one_click|finish)$")
+        private val UA_CV_REGEX = Regex("NeteaseMobileGame/([aAiIcC]?\\d+(?:\\.\\d+)*)")
     }
 }
