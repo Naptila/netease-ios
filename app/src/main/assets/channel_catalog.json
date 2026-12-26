@@ -1,10 +1,10 @@
 {
   "version": "2.2.2",
   "min_app_version": "2.1.0",
-  "config_version": 12,
-  "updated_at": "2026-12-25",
+  "config_version": 13,
+  "updated_at": "2026-12-27",
   "mirror_url": "https://dl.naptila.cc/netease-ios-v2.2.2.apk",
-  "changelog": "- 修复内置网页登录页（Apple ID、4399、VIVO、OPPO、QQ、百度、233 乐园、快手、华为/荣耀网页授权）顶部栏与系统状态栏重叠、底部内容被导航栏或软键盘遮挡的问题，并优化顶栏关闭按钮样式",
+  "changelog": "- 修复《蛋仔派对》《永劫无间手游》《萤火突击》荣耀渠道服参数错误导致登录失败的问题\n- 修复正版第三方渠道包（如 VIVO 官方渠道包等）扫描游戏内常驻二维码后点击「进入游戏」弹回扫码页的问题\n- 修复内置网页登录页（Apple ID、4399、VIVO、OPPO、QQ、百度、233 乐园、快手、华为/荣耀网页授权）顶部栏与系统状态栏重叠、底部内容被导航栏或软键盘遮挡的问题，并优化顶栏关闭按钮样式",
   "games": {
     "ba2": {
       "package": "com.netease.ms",
@@ -822,8 +822,8 @@
           "sdk_version": "6.1.0.301"
         },
         "honor_sdk": {
-          "app_id": "786759",
-          "cp_id": "786760",
+          "app_id": "104451180",
+          "cp_id": "109999802650",
           "package_name": "com.netease.yhtj.honor",
           "sdk_version": "2.0.14.301"
         },
@@ -882,8 +882,8 @@
           "sdk_version": "6.1.0.301"
         },
         "honor_sdk": {
-          "app_id": "721250",
-          "cp_id": "721251",
+          "app_id": "104450270",
+          "cp_id": "109999802650",
           "package_name": "com.netease.l22.honor",
           "sdk_version": "2.0.9.301"
         },
@@ -1134,8 +1134,8 @@
           "sdk_version": "4.7.2.0"
         },
         "honor_sdk": {
-          "app_id": "786809",
-          "cp_id": "786810",
+          "app_id": "104450728",
+          "cp_id": "109999802650",
           "package_name": "com.netease.party.honor",
           "sdk_version": "2.0.17.301"
         },
