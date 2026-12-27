@@ -1,6 +1,7 @@
 package me.naptila.neteaseios.channel
 
 import android.content.Context
+import me.naptila.neteaseios.channel.net.ChannelHttp
 import me.naptila.neteaseios.channel.provider.AppleChannelProvider
 import me.naptila.neteaseios.channel.provider.BaiduChannelProvider
 import me.naptila.neteaseios.channel.provider.BilibiliChannelProvider
@@ -115,5 +116,40 @@ internal object ChannelSessionManager {
             ChannelType.MYAPP -> MyAppWeChatChannelProvider.cancelQr(gameKey)
             else -> Unit
         }
+    }
+
+    fun verifySession(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+    ): ChannelVerifyResult {
+        if (config.channel == ChannelType.MYAPP_QQ) {
+            return MyAppQqChannelProvider.verifySession(context, gameKey, config)
+        }
+        return ChannelHttp.withIoRecorder { io ->
+            val session = runCatching {
+                when (config.channel) {
+                    ChannelType.UC -> UcChannelProvider.prepareSession(context, gameKey, config, forceRefresh = true)
+                    ChannelType.MYAPP -> MyAppWeChatChannelProvider.prepareSession(context, gameKey, config, forceRefresh = true)
+                    ChannelType.VIVO -> VivoChannelProvider.prepareSession(context, gameKey, config, forceRefresh = true)
+                    ChannelType.HUAWEI -> HuaweiChannelProvider.prepareSession(context, gameKey, config, forceRefresh = true)
+                    else -> prepareSession(context, gameKey, config)
+                }
+            }.getOrNull()
+
+            val liveVerified = session != null && isLiveRefreshDiag(config.channel, session.diag)
+            when {
+                liveVerified -> ChannelVerifyResult.Valid(session.nick)
+                io.httpResponses == 0 && io.ioErrors > 0 ->
+                    ChannelVerifyResult.NetworkError("网络连接异常，请检查网络后重试")
+                else ->
+                    ChannelVerifyResult.Expired("凭证已过期或失效，请重新登录")
+            }
+        }
+    }
+
+    private fun isLiveRefreshDiag(channel: ChannelType, diag: String): Boolean {
+        if (channel == ChannelType.OPPO) return true
+        return diag.isNotBlank() && diag != "cached" && !diag.endsWith("_cached")
     }
 }

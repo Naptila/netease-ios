@@ -171,11 +171,12 @@ internal object HuaweiChannelProvider {
         cred: JSONObject,
         dev: JSONObject,
         needOpenId: Boolean = false,
+        forceRefresh: Boolean = false,
     ): String {
         val now = System.currentTimeMillis() / 1000L
         val existing = cred.optString("accessToken")
         val expiredTime = cred.optLong("expiredTime", 0L)
-        if (existing.isNotBlank() && expiredTime > now + 60L && (!needOpenId || cred.optString("openId").isNotBlank())) {
+        if (!forceRefresh && existing.isNotBlank() && expiredTime > now + 60L && (!needOpenId || cred.optString("openId").isNotBlank())) {
             return existing
         }
         val st = cred.optString("serviceToken")
@@ -220,13 +221,18 @@ internal object HuaweiChannelProvider {
         return at
     }
 
-    fun prepareSession(context: Context, gameKey: String, config: ChannelConfig): ChannelSession? {
+    fun prepareSession(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        forceRefresh: Boolean = false,
+    ): ChannelSession? {
         val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.HUAWEI) ?: return null
         if (cred.optString("serviceToken").isBlank()) return null
         val dev = ensureDevice(context, gameKey)
 
         if (config.getBoolean("openid_auth")) {
-            val at = ensureGameAccessToken(config, cred, dev, needOpenId = true)
+            val at = ensureGameAccessToken(config, cred, dev, needOpenId = true, forceRefresh = forceRefresh)
             ChannelStore.saveCredJson(context, gameKey, ChannelType.HUAWEI, cred)
             val openId = cred.optString("openId")
             if (at.isBlank() || openId.isBlank()) return null
@@ -261,7 +267,7 @@ internal object HuaweiChannelProvider {
 
         var authData: JSONObject? = null
         for (attempt in 0 until 2) {
-            val at = ensureGameAccessToken(config, cred, dev)
+            val at = ensureGameAccessToken(config, cred, dev, forceRefresh = forceRefresh && attempt == 0)
             if (at.isBlank()) return null
             val appId = config.get("app_id")
             val bodyParams = linkedMapOf(

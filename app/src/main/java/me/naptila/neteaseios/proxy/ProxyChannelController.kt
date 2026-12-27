@@ -19,8 +19,10 @@ import me.naptila.neteaseios.channel.AppUpdateOffer
 import me.naptila.neteaseios.channel.CatalogSyncResult
 import me.naptila.neteaseios.channel.ChannelAccountSummary
 import me.naptila.neteaseios.channel.ChannelAuthKind
+import me.naptila.neteaseios.channel.ChannelSessionManager
 import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.ChannelVerifyResult
 import me.naptila.neteaseios.channel.GameChannelCatalog
 import me.naptila.neteaseios.channel.provider.GuopanChannelProvider
 import me.naptila.neteaseios.channel.provider.OppoChannelProvider
@@ -76,6 +78,7 @@ internal class ProxyChannelController(
     }
 
     fun inspectProxyTargetAsync(packageName: String) {
+        updateState { it.copy(expiredChannels = emptySet(), verifyingChannel = null) }
         scope.launch {
             val inspection = withContext(Dispatchers.IO) {
                 AppManifestInspector.inspect(context, packageName)
@@ -213,7 +216,12 @@ internal class ProxyChannelController(
         if (pkg != null) {
             MainPreferences.saveProxyMode(context, pkg, channel.id)
         }
-        updateState { it.copy(proxyMode = ProxyTargetMode.Channel(channel)) }
+        updateState {
+            it.copy(
+                proxyMode = ProxyTargetMode.Channel(channel),
+                expiredChannels = it.expiredChannels - channel,
+            )
+        }
         refreshChannelState()
         syncRunningProxyTargetIfNeeded()
         val label = if (nick.isNotBlank()) "（$nick）" else ""
@@ -228,6 +236,7 @@ internal class ProxyChannelController(
         val ok = ChannelStore.selectAccount(context, gameKey, channel, accountId)
         if (!ok) return
         val summary = ChannelStore.summarizeAccount(context, gameKey, channel)
+        updateState { it.copy(expiredChannels = it.expiredChannels - channel) }
         refreshChannelState()
         syncRunningProxyTargetIfNeeded()
         val running = readState().proxyRuntime.running
@@ -244,7 +253,14 @@ internal class ProxyChannelController(
         val pkg = state.currentGame?.spec?.packageName
         if (!summary.loggedIn && (state.proxyMode as? ProxyTargetMode.Channel)?.channelType == channel && pkg != null) {
             MainPreferences.saveProxyMode(context, pkg, ProxyTargetMode.OfficialAndroid.id)
-            updateState { it.copy(proxyMode = ProxyTargetMode.OfficialAndroid) }
+            updateState {
+                it.copy(
+                    proxyMode = ProxyTargetMode.OfficialAndroid,
+                    expiredChannels = it.expiredChannels - channel,
+                )
+            }
+        } else {
+            updateState { it.copy(expiredChannels = it.expiredChannels - channel) }
         }
         refreshChannelState()
         syncRunningProxyTargetIfNeeded()
@@ -254,6 +270,75 @@ internal class ProxyChannelController(
             "已移除「${channel.displayName}」登录凭据。"
         }
         showMessage(msg, StatusTone.Neutral)
+    }
+
+    fun verifyChannelSession(channel: ChannelType) {
+        val state = readState()
+        if (state.verifyingChannel != null) return
+        val pkg = state.currentGame?.spec?.packageName ?: run {
+            showMessage("请先选择目标游戏。", StatusTone.Warning)
+            return
+        }
+        val summary = state.channelAccounts[channel]
+        if (summary == null || !summary.loggedIn) {
+            showMessage("「${channel.shortName}」尚未登录。", StatusTone.Warning)
+            return
+        }
+        val detectedGid = state.effectiveGameId
+        val config = GameChannelCatalog.resolveConfig(context, pkg, detectedGid, channel)
+        if (config == null || !config.isConfigured()) {
+            showMessage("当前游戏缺少「${channel.displayName}」参数配置。", StatusTone.Warning)
+            return
+        }
+        val gameKey = GameChannelCatalog.resolveGameIdForPackage(context, pkg, detectedGid)
+        val expectedAccountId = summary.activeAccountId
+        updateState { it.copy(verifyingChannel = channel) }
+        showMessage("正在检测并刷新「${channel.shortName}」凭证...", StatusTone.Neutral)
+
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                ChannelSessionManager.verifySession(context, gameKey, config)
+            }
+            if (readState().currentGame?.spec?.packageName != pkg) {
+                updateState { it.copy(verifyingChannel = null) }
+                return@launch
+            }
+            val latestSummary = ChannelStore.summarizeAccount(context, gameKey, channel)
+            if (!latestSummary.loggedIn || latestSummary.activeAccountId != expectedAccountId) {
+                updateState { it.copy(verifyingChannel = null) }
+                refreshChannelState()
+                return@launch
+            }
+            when (result) {
+                is ChannelVerifyResult.Valid -> {
+                    updateState {
+                        it.copy(
+                            verifyingChannel = null,
+                            expiredChannels = it.expiredChannels - channel,
+                        )
+                    }
+                    refreshChannelState()
+                    syncRunningProxyTargetIfNeeded()
+                    val label = result.nick.ifBlank { latestSummary.nick }
+                    val nickSuffix = if (label.isNotBlank()) "（$label）" else ""
+                    showMessage("「${channel.shortName}」$nickSuffix 凭证有效，已自动续期。", StatusTone.Success)
+                }
+                is ChannelVerifyResult.Expired -> {
+                    updateState {
+                        it.copy(
+                            verifyingChannel = null,
+                            expiredChannels = it.expiredChannels + channel,
+                        )
+                    }
+                    refreshChannelState()
+                    showMessage("「${channel.shortName}」${result.message}。", StatusTone.Warning)
+                }
+                is ChannelVerifyResult.NetworkError -> {
+                    updateState { it.copy(verifyingChannel = null) }
+                    showMessage("「${channel.shortName}」检测失败：${result.message}。", StatusTone.Warning)
+                }
+            }
+        }
     }
 
     fun openChannelConfigEditor(channel: ChannelType) {

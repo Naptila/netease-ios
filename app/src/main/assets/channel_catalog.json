@@ -4,7 +4,7 @@
   "config_version": 13,
   "updated_at": "2026-12-27",
   "mirror_url": "https://dl.naptila.cc/netease-ios-v2.2.2.apk",
-  "changelog": "- 修复《蛋仔派对》《永劫无间手游》《萤火突击》荣耀渠道服参数错误导致登录失败的问题\n- 修复正版第三方渠道包（如 VIVO 官方渠道包等）扫描游戏内常驻二维码后点击「进入游戏」弹回扫码页的问题\n- 修复内置网页登录页（Apple ID、4399、VIVO、OPPO、QQ、百度、233 乐园、快手、华为/荣耀网页授权）顶部栏与系统状态栏重叠、底部内容被导航栏或软键盘遮挡的问题，并优化顶栏关闭按钮样式",
+  "changelog": "- 新增《蛋仔派对》「233 乐园」渠道服支持\n- 新增渠道账号凭证刷新与检测按钮：点击可实网校验并手动续期（同步刷新小号列表），过期时显示明确提示；同时修复九游续期缺少会话重试及失败仍注入旧凭据的问题\n- 修复《蛋仔派对》《永劫无间手游》《萤火突击》荣耀渠道服参数错误导致登录失败的问题\n- 修复正版第三方渠道包（如 VIVO 官方渠道包等）扫描游戏内常驻二维码后点击「进入游戏」弹回扫码页的问题\n- 修复内置网页登录页（Apple ID、4399、VIVO、OPPO、QQ、百度、233 乐园、快手、华为/荣耀网页授权）顶部栏与系统状态栏重叠、底部内容被导航栏或软键盘遮挡的问题，并优化顶栏关闭按钮样式",
   "games": {
     "ba2": {
       "package": "com.netease.ms",
@@ -1147,6 +1147,17 @@
           "app_id": "ks700309745414378879",
           "package_name": "com.netease.party.kuaishou",
           "sdk_version": "1.5.0.465"
+        },
+        "m233": {
+          "app_key": "1239037058",
+          "cp_id": "168061",
+          "login_channel": "233leyuan",
+          "app_channel": "233leyuan",
+          "package_name": "com.netease.party.meta",
+          "version_name": "1.0.313",
+          "version_code": 313,
+          "mpg_sdk_version": "30218",
+          "sdk_version": "3.2.18"
         },
         "apple": {
           "enabled": true

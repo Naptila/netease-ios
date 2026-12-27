@@ -29,6 +29,28 @@ internal data class HttpRawResp(
 internal object ChannelHttp {
     private val hexChars = "0123456789ABCDEF".toCharArray()
 
+    internal class IoRecorder {
+        var httpResponses: Int = 0
+            internal set
+        var ioErrors: Int = 0
+            internal set
+        var lastErrorMessage: String = ""
+            internal set
+    }
+
+    private val threadIoRecorder = ThreadLocal<IoRecorder?>()
+
+    fun <T> withIoRecorder(block: (IoRecorder) -> T): T {
+        val prev = threadIoRecorder.get()
+        val recorder = IoRecorder()
+        threadIoRecorder.set(recorder)
+        return try {
+            block(recorder)
+        } finally {
+            if (prev == null) threadIoRecorder.remove() else threadIoRecorder.set(prev)
+        }
+    }
+
     @Throws(IOException::class)
     fun requestRaw(
         urlStr: String,
@@ -39,6 +61,7 @@ internal object ChannelHttp {
         readTimeoutMs: Int = 20_000,
         followRedirects: Boolean = true,
     ): HttpRawResp {
+        val recorder = threadIoRecorder.get()
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         return try {
             conn.connectTimeout = connectTimeoutMs
@@ -80,7 +103,16 @@ internal object ChannelHttp {
                     hdrs[k] = values
                 }
             }
+            if (recorder != null) {
+                recorder.httpResponses++
+            }
             HttpRawResp(statusCode = code, bodyBytes = bytes, headers = hdrs)
+        } catch (e: IOException) {
+            if (recorder != null) {
+                recorder.ioErrors++
+                recorder.lastErrorMessage = e.message.orEmpty()
+            }
+            throw e
         } finally {
             conn.disconnect()
         }

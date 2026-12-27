@@ -148,6 +148,7 @@ class MainActivity : ComponentActivity() {
                     onToggleProxyQrPersist = proxyController::toggleProxyQrPersist,
                     onToggleProxyOverlay = proxyController::toggleProxyOverlay,
                     onLoginChannel = proxyController::startChannelLogin,
+                    onVerifyChannel = proxyController::verifyChannelSession,
                     onSelectChannelAccount = proxyController::selectChannelAccount,
                     onRemoveChannelAccount = proxyController::removeChannelAccount,
                     onEditChannelConfig = proxyController::openChannelConfigEditor,

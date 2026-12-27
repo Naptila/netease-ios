@@ -5,9 +5,11 @@ import me.naptila.neteaseios.channel.ChannelConfig
 import me.naptila.neteaseios.channel.ChannelSession
 import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.ChannelVerifyResult
 import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import org.json.JSONObject
+import java.io.IOException
 
 internal object MyAppQqChannelProvider {
     private const val SIG_MAGIC = "5C2F##3[6\$^(68#%#D3E96;]35q#FB46"
@@ -190,5 +192,39 @@ internal object MyAppQqChannelProvider {
             ),
             diag = "qq_ok",
         )
+    }
+
+    fun verifySession(context: Context, gameKey: String, config: ChannelConfig): ChannelVerifyResult {
+        val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.MYAPP_QQ)
+            ?: return ChannelVerifyResult.Expired("未找到 QQ 登录凭据，请重新登录")
+        val openid = cred.optString("openid")
+        val atk = cred.optString("atk")
+        val qqAppId = config.get("offer_id")
+        if (openid.isBlank() || atk.isBlank() || qqAppId.isBlank()) {
+            return ChannelVerifyResult.Expired("QQ 登录凭据不完整，请重新登录")
+        }
+        return try {
+            val resp = ChannelHttp.request(
+                "https://graph.qq.com/user/get_user_info" +
+                    "?access_token=${ChannelHttp.quoteStrict(atk)}" +
+                    "&oauth_consumer_key=${ChannelHttp.quoteStrict(qqAppId)}" +
+                    "&openid=${ChannelHttp.quoteStrict(openid)}",
+                "GET",
+            )
+            val json = runCatching { JSONObject(resp.body) }.getOrNull()
+            if (resp.statusCode in 200..299 && json != null && json.optInt("ret", -1) == 0) {
+                val nick = json.optString("nickname").ifBlank { cred.optString("nick").ifBlank { openid } }
+                cred.put("nick", nick)
+                cred.put("updatedAt", System.currentTimeMillis())
+                ChannelStore.saveCredJson(context, gameKey, ChannelType.MYAPP_QQ, cred)
+                ChannelVerifyResult.Valid(nick)
+            } else {
+                ChannelVerifyResult.Expired("QQ 授权已过期或失效，请重新登录")
+            }
+        } catch (_: IOException) {
+            ChannelVerifyResult.NetworkError("网络连接异常，请检查网络后重试")
+        } catch (_: Exception) {
+            ChannelVerifyResult.Expired("QQ 授权校验失败，请重新登录")
+        }
     }
 }

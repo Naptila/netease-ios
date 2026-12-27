@@ -123,6 +123,8 @@ internal data class BridgeUiState(
     val deepLinkOverride: String = "",
     val configuredChannels: Set<ChannelType> = emptySet(),
     val channelAccounts: Map<ChannelType, ChannelAccountSummary> = emptyMap(),
+    val verifyingChannel: ChannelType? = null,
+    val expiredChannels: Set<ChannelType> = emptySet(),
 ) {
     val effectiveGameId: String?
         get() = currentGame?.spec?.gameId
@@ -153,6 +155,7 @@ internal fun BridgeScreen(
     onToggleProxyQrPersist: (Boolean) -> Unit,
     onToggleProxyOverlay: (Boolean) -> Unit,
     onLoginChannel: (ChannelType) -> Unit,
+    onVerifyChannel: (ChannelType) -> Unit,
     onSelectChannelAccount: (ChannelType, String) -> Unit,
     onRemoveChannelAccount: (ChannelType, String) -> Unit,
     onEditChannelConfig: (ChannelType) -> Unit,
@@ -238,7 +241,7 @@ internal fun BridgeScreen(
                         dark = dark,
                         wideLayout = isWide,
                         onShowPicker = { showAppPicker = true },
-                        onOpenGame = onOpenGame
+                        onOpenGame = onOpenGame,
                     )
 
                     if (isWide) {
@@ -288,6 +291,7 @@ internal fun BridgeScreen(
                             onLoginChannel = { ch ->
                                 if (state.currentGame == null) showAppPicker = true else onLoginChannel(ch)
                             },
+                            onVerifyChannel = onVerifyChannel,
                             onSelectChannelAccount = onSelectChannelAccount,
                             onRemoveChannelAccount = onRemoveChannelAccount,
                             onEditChannelConfig = { ch ->
@@ -441,7 +445,7 @@ private fun HeroHeaderCard(
     dark: Boolean,
     wideLayout: Boolean = false,
     onShowPicker: () -> Unit,
-    onOpenGame: () -> Unit
+    onOpenGame: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val uriHandler = LocalUriHandler.current
@@ -976,6 +980,7 @@ private fun BridgeScreenPreview() {
             onToggleProxyQrPersist = {},
             onToggleProxyOverlay = {},
             onLoginChannel = {},
+            onVerifyChannel = {},
             onSelectChannelAccount = { _, _ -> },
             onRemoveChannelAccount = { _, _ -> },
             onEditChannelConfig = {},

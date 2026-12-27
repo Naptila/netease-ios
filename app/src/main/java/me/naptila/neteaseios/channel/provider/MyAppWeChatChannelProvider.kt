@@ -155,7 +155,12 @@ internal object MyAppWeChatChannelProvider {
         pending.remove(gameKey)
     }
 
-    fun prepareSession(context: Context, gameKey: String, config: ChannelConfig): ChannelSession? {
+    fun prepareSession(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        forceRefresh: Boolean = false,
+    ): ChannelSession? {
         val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.MYAPP) ?: return null
         var openid = cred.optString("openid")
         var atk = cred.optString("atk")
@@ -165,8 +170,8 @@ internal object MyAppWeChatChannelProvider {
         val now = System.currentTimeMillis() / 1000L
         val valid = cred.optLong("issuedAt", 0L) + cred.optLong("atkExpire", 7200L) > now + 120L
         var diag = "cached"
-        if (!valid && rtk.isNotBlank()) {
-            runCatching {
+        if ((forceRefresh || !valid) && rtk.isNotBlank()) {
+            val refreshed = runCatching {
                 val resp = ChannelHttp.request(
                     "https://api.weixin.qq.com/sns/oauth2/refresh_token?" + ChannelHttp.encodeForm(
                         mapOf(
@@ -177,19 +182,26 @@ internal object MyAppWeChatChannelProvider {
                     ),
                     "GET",
                 )
-                val d = JSONObject(resp.body)
-                if (d.optString("access_token").isNotBlank() && d.optString("refresh_token").isNotBlank() && !d.has("errcode")) {
-                    atk = d.optString("access_token")
-                    rtk = d.optString("refresh_token")
-                    d.optString("openid").takeIf { it.isNotBlank() }?.let { openid = it }
+                JSONObject(resp.body)
+            }.getOrNull()
+            if (refreshed != null) {
+                if (refreshed.optString("access_token").isNotBlank() &&
+                    refreshed.optString("refresh_token").isNotBlank() &&
+                    !refreshed.has("errcode")
+                ) {
+                    atk = refreshed.optString("access_token")
+                    rtk = refreshed.optString("refresh_token")
+                    refreshed.optString("openid").takeIf { it.isNotBlank() }?.let { openid = it }
                     cred.put("openid", openid)
                     cred.put("atk", atk)
                     cred.put("rtk", rtk)
-                    cred.put("atkExpire", d.optLong("expires_in", 7200L))
+                    cred.put("atkExpire", refreshed.optLong("expires_in", 7200L))
                     cred.put("issuedAt", now)
                     cred.put("updatedAt", System.currentTimeMillis())
                     ChannelStore.saveCredJson(context, gameKey, ChannelType.MYAPP, cred)
                     diag = "rt_ok"
+                } else if (refreshed.has("errcode") && (forceRefresh || !valid)) {
+                    return null
                 }
             }
         }

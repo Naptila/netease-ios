@@ -454,3 +454,9 @@ internal sealed interface SmsLoginResult {
     ) : SmsLoginResult
     data class Error(val message: String) : SmsLoginResult
 }
+
+internal sealed interface ChannelVerifyResult {
+    data class Valid(val nick: String) : ChannelVerifyResult
+    data class Expired(val message: String) : ChannelVerifyResult
+    data class NetworkError(val message: String) : ChannelVerifyResult
+}

@@ -179,16 +179,56 @@ internal object VivoChannelProvider {
         return true
     }
 
-    fun prepareSession(context: Context, gameKey: String, config: ChannelConfig): ChannelSession? {
+    fun prepareSession(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        forceRefresh: Boolean = false,
+    ): ChannelSession? {
         val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.VIVO) ?: return null
         val subOpenId = cred.optString("subOpenId")
-        val cookies = ChannelHttp.jsonToCookies(cred.optJSONObject("cookies"))
+        var cookies = ChannelHttp.jsonToCookies(cred.optJSONObject("cookies"))
         if (subOpenId.isBlank() || cookies.isEmpty()) return null
+
+        val gamePackage = config.get("package_name")
+        if (forceRefresh && gamePackage.isNotBlank()) {
+            runCatching {
+                val (data, mergedAfterGet) = fetchSubAccounts(gamePackage, cookies)
+                cookies = mergedAfterGet
+                if (data != null) {
+                    val rawSubs = data.optJSONArray("subAccounts")
+                    if (rawSubs != null && rawSubs.length() > 0) {
+                        val subsJson = JSONArray()
+                        var activeSubLabel = ""
+                        for (i in 0 until rawSubs.length()) {
+                            val item = rawSubs.optJSONObject(i) ?: continue
+                            val id = item.optString("subOpenId")
+                            if (id.isNotBlank()) {
+                                val label = item.optString("nickName", "默认帐号")
+                                subsJson.put(JSONObject().put("subOpenId", id).put("nickName", label))
+                                if (id == subOpenId) activeSubLabel = label
+                            }
+                        }
+                        if (subsJson.length() > 0) {
+                            cred.put("subAccounts", subsJson)
+                            val mainNick = data.optString("nickName")
+                                .ifBlank { cred.optString("mainNick") }
+                            if (mainNick.isNotBlank()) {
+                                cred.put("mainNick", mainNick)
+                                if (activeSubLabel.isNotBlank()) {
+                                    cred.put("nick", "$mainNick-$activeSubLabel")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         var openToken = cred.optString("openToken")
         var diag = "cached"
         runCatching {
-            val (refreshedToken, merged) = useSubAccount(config.get("package_name"), cookies, subOpenId)
+            val (refreshedToken, merged) = useSubAccount(gamePackage, cookies, subOpenId)
             if (refreshedToken.isNotBlank()) {
                 openToken = refreshedToken
                 cred.put("openToken", openToken)

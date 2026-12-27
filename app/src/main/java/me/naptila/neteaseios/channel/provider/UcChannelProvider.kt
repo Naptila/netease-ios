@@ -304,7 +304,37 @@ internal object UcChannelProvider {
         SmsLoginResult.Error(err.message ?: "请求异常")
     }
 
-    fun prepareSession(context: Context, gameKey: String, config: ChannelConfig): ChannelSession? {
+    private fun refreshLoginWithRetry(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        sid: String,
+        refreshToken: String,
+    ): JSONObject {
+        val reqData = JSONObject().put("sid", sid).put("refreshToken", refreshToken)
+        val dev = initConfig(context, gameKey, config, force = false)
+        val first = runCatching { callApi(config, dev, "ucid.user.refreshLogin", reqData) }.getOrNull()
+        val firstState = first?.optJSONObject("state")
+        if (firstState?.optInt("code", -1) == 1) {
+            return first
+        }
+        // Retry once after re-initializing RSA key & si (handles expired device session `si`)
+        if (dev.optString("si").isNotBlank()) {
+            dev.put("rsaVer", INIT_RSA_VER)
+            dev.put("rsaPubKeyB64", INIT_RSA_PUB_KEY_B64)
+            dev.put("si", "")
+            val reinit = initConfig(context, gameKey, config, force = true)
+            return callApi(config, reinit, "ucid.user.refreshLogin", reqData)
+        }
+        return first ?: callApi(config, dev, "ucid.user.refreshLogin", reqData)
+    }
+
+    fun prepareSession(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        forceRefresh: Boolean = false,
+    ): ChannelSession? {
         val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.UC) ?: return null
         var sid = cred.optString("sid")
         var aid = cred.optString("accountId")
@@ -313,17 +343,14 @@ internal object UcChannelProvider {
 
         val now = System.currentTimeMillis() / 1000L
         val expireTime = cred.optLong("sidExpireTime", 0L)
-        val needRefresh = sid.isBlank() || aid.isBlank() || (expireTime > 0L && now >= expireTime - 300L)
+        val isExpiredLocally = expireTime > 0L && now >= expireTime
+        val needRefresh = forceRefresh || sid.isBlank() || aid.isBlank() || (expireTime > 0L && now >= expireTime - 300L)
         var diag = "cached"
         if (needRefresh && refreshToken.isNotBlank() && sid.isNotBlank()) {
-            runCatching {
-                val dev = initConfig(context, gameKey, config, force = false)
-                val res = callApi(
-                    config,
-                    dev,
-                    "ucid.user.refreshLogin",
-                    JSONObject().put("sid", sid).put("refreshToken", refreshToken),
-                )
+            val res = runCatching {
+                refreshLoginWithRetry(context, gameKey, config, sid, refreshToken)
+            }.getOrNull()
+            if (res != null) {
                 val st = res.optJSONObject("state")
                 val d = res.optJSONObject("data")
                 if (st?.optInt("code", -1) == 1 && d != null && d.optString("sid").isNotBlank()) {
@@ -336,8 +363,14 @@ internal object UcChannelProvider {
                     cred.put("updatedAt", System.currentTimeMillis())
                     ChannelStore.saveCredJson(context, gameKey, ChannelType.UC, cred)
                     diag = "rt_ok"
+                } else if (forceRefresh || isExpiredLocally) {
+                    return null
                 }
+            } else if (forceRefresh) {
+                return null
             }
+        } else if (forceRefresh) {
+            return null
         }
         if (sid.isBlank() || aid.isBlank()) return null
         val dev = ensureDevice(context, gameKey)

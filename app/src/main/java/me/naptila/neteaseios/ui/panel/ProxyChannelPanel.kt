@@ -31,6 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -68,6 +69,8 @@ import me.naptila.neteaseios.ui.AppIcons
 import me.naptila.neteaseios.ui.BridgeUiState
 import me.naptila.neteaseios.ui.theme.StatusSuccessDark
 import me.naptila.neteaseios.ui.theme.StatusSuccessLight
+import me.naptila.neteaseios.ui.theme.StatusWarningDark
+import me.naptila.neteaseios.ui.theme.StatusWarningLight
 
 @Composable
 private fun ChannelBrandBadge(
@@ -114,6 +117,7 @@ internal fun ProxyChannelsCard(
     dark: Boolean,
     onSelectProxyMode: (ProxyTargetMode) -> Unit,
     onLoginChannel: (ChannelType) -> Unit,
+    onVerifyChannel: (ChannelType) -> Unit,
     onSelectChannelAccount: (ChannelType, String) -> Unit,
     onRemoveChannelAccount: (ChannelType, String) -> Unit,
     onEditChannelConfig: (ChannelType) -> Unit,
@@ -189,12 +193,14 @@ internal fun ProxyChannelsCard(
                                 val summary = state.channelAccounts[channel] ?: ChannelAccountSummary(channel, false)
                                 val isActiveMode = selectedChannel == channel
                                 val isFocused = focusedChannel == channel
+                                val isExpired = channel in state.expiredChannels
                                 ChannelGridTile(
                                     channel = channel,
                                     summary = summary,
                                     configured = configured,
                                     isActiveMode = isActiveMode,
                                     isFocused = isFocused,
+                                    isExpired = isExpired,
                                     dark = dark,
                                     modifier = Modifier.weight(1f),
                                     onClick = {
@@ -227,9 +233,13 @@ internal fun ProxyChannelsCard(
                     summary = detailSummary,
                     configured = detailConfigured,
                     isActiveMode = selectedChannel == detailChannel,
+                    isVerifying = state.verifyingChannel == detailChannel,
+                    verifyBusy = state.verifyingChannel != null,
+                    isExpired = detailChannel in state.expiredChannels,
                     dark = dark,
                     onActivate = { onSelectProxyMode(ProxyTargetMode.Channel(detailChannel)) },
                     onLogin = { onLoginChannel(detailChannel) },
+                    onVerify = { onVerifyChannel(detailChannel) },
                     onSelectAccount = { accountId -> onSelectChannelAccount(detailChannel, accountId) },
                     onRemoveAccount = { accountId -> onRemoveChannelAccount(detailChannel, accountId) },
                     onEditConfig = { onEditChannelConfig(detailChannel) },
@@ -247,6 +257,7 @@ private fun ChannelGridTile(
     configured: Boolean,
     isActiveMode: Boolean,
     isFocused: Boolean,
+    isExpired: Boolean,
     dark: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
@@ -254,6 +265,7 @@ private fun ChannelGridTile(
     val scheme = MaterialTheme.colorScheme
     val accent = Color(BrandVisuals.forChannel(channel).accentArgb(dark))
     val successFg = if (dark) StatusSuccessDark else StatusSuccessLight
+    val warnFg = if (dark) StatusWarningDark else StatusWarningLight
 
     val bg = when {
         isActiveMode -> accent.copy(alpha = if (dark) 0.22f else 0.12f)
@@ -287,6 +299,14 @@ private fun ChannelGridTile(
                     .padding(end = 2.dp),
             ) {
                 when {
+                    summary.loggedIn && isExpired -> {
+                        Icon(
+                            imageVector = AppIcons.Alert,
+                            contentDescription = "凭证已过期",
+                            tint = warnFg,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
                     isActiveMode && summary.loggedIn -> {
                         Surface(
                             shape = CircleShape,
@@ -343,12 +363,17 @@ private fun ChannelGridTile(
 
                 Text(
                     text = when {
+                        summary.loggedIn && isExpired -> "已过期"
                         summary.loggedIn -> summary.nick
                         configured -> "未登录"
                         else -> "需配参"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (summary.loggedIn) successFg else scheme.onSurfaceVariant,
+                    color = when {
+                        summary.loggedIn && isExpired -> warnFg
+                        summary.loggedIn -> successFg
+                        else -> scheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
@@ -364,9 +389,13 @@ private fun ChannelDetailBar(
     summary: ChannelAccountSummary,
     configured: Boolean,
     isActiveMode: Boolean,
+    isVerifying: Boolean,
+    verifyBusy: Boolean,
+    isExpired: Boolean,
     dark: Boolean,
     onActivate: () -> Unit,
     onLogin: () -> Unit,
+    onVerify: () -> Unit,
     onSelectAccount: (String) -> Unit,
     onRemoveAccount: (String) -> Unit,
     onEditConfig: () -> Unit,
@@ -374,6 +403,7 @@ private fun ChannelDetailBar(
 ) {
     val scheme = MaterialTheme.colorScheme
     val accent = Color(BrandVisuals.forChannel(channel).accentArgb(dark))
+    val warnFg = if (dark) StatusWarningDark else StatusWarningLight
 
     var accountsExpanded by remember(channel) { mutableStateOf(false) }
     var pendingDeleteAccount by remember(channel) { mutableStateOf<ChannelSavedAccount?>(null) }
@@ -469,7 +499,7 @@ private fun ChannelDetailBar(
                     }
                 } else {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (!isActiveMode) {
@@ -480,6 +510,26 @@ private fun ChannelDetailBar(
                                 modifier = Modifier.height(30.dp),
                             ) {
                                 Text("启用", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        IconButton(
+                            onClick = onVerify,
+                            enabled = !verifyBusy,
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            if (isVerifying) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = accent,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = AppIcons.Refresh,
+                                    contentDescription = "刷新并检测凭证",
+                                    tint = if (isExpired) warnFg else scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
                         }
                         FilledTonalButton(
@@ -529,7 +579,11 @@ private fun ChannelDetailBar(
                     color = scheme.surface,
                     border = BorderStroke(
                         1.dp,
-                        if (accountsExpanded) accent.copy(alpha = 0.55f) else scheme.outlineVariant,
+                        when {
+                            isExpired -> warnFg.copy(alpha = 0.65f)
+                            accountsExpanded -> accent.copy(alpha = 0.55f)
+                            else -> scheme.outlineVariant
+                        },
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -543,9 +597,9 @@ private fun ChannelDetailBar(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(
-                                imageVector = AppIcons.CheckCircle,
-                                contentDescription = null,
-                                tint = accent,
+                                imageVector = if (isExpired) AppIcons.Alert else AppIcons.CheckCircle,
+                                contentDescription = if (isExpired) "凭证已过期" else null,
+                                tint = if (isExpired) warnFg else accent,
                                 modifier = Modifier.size(15.dp),
                             )
                             Text(
@@ -556,7 +610,13 @@ private fun ChannelDetailBar(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (summary.accounts.size > 1) {
+                            if (isExpired) {
+                                Text(
+                                    text = "已过期",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = warnFg,
+                                )
+                            } else if (summary.accounts.size > 1) {
                                 Text(
                                     text = "${summary.accounts.size}",
                                     style = MaterialTheme.typography.labelSmall,

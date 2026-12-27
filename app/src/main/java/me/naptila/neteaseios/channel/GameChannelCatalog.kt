@@ -360,7 +360,9 @@ internal object GameChannelCatalog {
                         sourceLabel = endpoint.label,
                     )
                 }
-                return CatalogSyncResult.UpToDate(parsed.meta)
+                return CatalogSyncResult.UpToDate(
+                    if (parsed.meta.configVersion < current.meta.configVersion) current.meta else parsed.meta,
+                )
             } catch (e: Exception) {
                 lastError = "${endpoint.label}: ${e.message ?: "请求失败"}"
             }
