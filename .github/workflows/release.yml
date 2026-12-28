@@ -131,7 +131,7 @@ jobs:
             --endpoint-url "${ENDPOINT}" \
             --content-type "application/json; charset=utf-8"
 
-      - name: Purge Cloudflare cache for channel_catalog.json
+      - name: Purge Cloudflare cache for APK, SHA-256, and channel_catalog.json
         env:
           CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
           CF_PURGE_API_TOKEN: ${{ secrets.CF_PURGE_API_TOKEN }}
@@ -141,15 +141,27 @@ jobs:
             echo "Cloudflare cache purge secrets not configured; skipping purge."
             exit 0
           fi
+          OUT_NAME="netease-ios-${GITHUB_REF_NAME}.apk"
+          PAYLOAD=$(python3 -c '
+          import json, sys
+          out_name = sys.argv[1]
+          print(json.dumps({
+              "files": [
+                  f"https://dl.naptila.cc/{out_name}",
+                  f"https://dl.naptila.cc/{out_name}.sha256",
+                  "https://dl.naptila.cc/netease-ios/channel_catalog.json",
+              ]
+          }))
+          ' "${OUT_NAME}")
           RESP=$(curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/${CF_ZONE_ID}/purge_cache" \
             -H "Authorization: Bearer ${CF_PURGE_API_TOKEN}" \
             -H "Content-Type: application/json" \
-            --data '{"files":["https://dl.naptila.cc/netease-ios/channel_catalog.json"]}')
+            --data "${PAYLOAD}")
           python3 -c '
           import json, sys
           data = json.loads(sys.argv[1])
           if not data.get("success"):
               print("Cloudflare purge failed:", data.get("errors"), file=sys.stderr)
               sys.exit(1)
-          print("Purged Cloudflare cache for channel_catalog.json")
-          ' "${RESP}"
+          print(f"Purged Cloudflare cache for {sys.argv[2]}, {sys.argv[2]}.sha256, and channel_catalog.json")
+          ' "${RESP}" "${OUT_NAME}"
