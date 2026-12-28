@@ -9,6 +9,7 @@ import me.naptila.neteaseios.channel.provider.EwanChannelProvider
 import me.naptila.neteaseios.channel.provider.GuopanChannelProvider
 import me.naptila.neteaseios.channel.provider.HonorChannelProvider
 import me.naptila.neteaseios.channel.provider.HuaweiChannelProvider
+import me.naptila.neteaseios.channel.provider.QQChannelProvider
 import me.naptila.neteaseios.channel.provider.KuaishouChannelProvider
 import me.naptila.neteaseios.channel.provider.M233ChannelProvider
 import me.naptila.neteaseios.channel.provider.M4399ChannelProvider
@@ -39,6 +40,7 @@ internal object ChannelSessionManager {
         ChannelType.GUOPAN -> GuopanChannelProvider.prepareSession(context, gameKey, config)
         ChannelType.KUAISHOU -> KuaishouChannelProvider.prepareSession(context, gameKey, config)
         ChannelType.APPLE -> AppleChannelProvider.prepareSession(context, gameKey, config)
+        ChannelType.IOS_QQ -> QQChannelProvider.prepareSession(context, gameKey, config)
     }
 
     fun sendSms(
@@ -47,12 +49,39 @@ internal object ChannelSessionManager {
         config: ChannelConfig,
         mobile: String,
         countryCode: String = "86",
-    ): Result<Unit> = when (config.channel) {
-        ChannelType.UC -> UcChannelProvider.sendSms(context, gameKey, config, mobile, countryCode)
-        ChannelType.EWAN -> EwanChannelProvider.sendSms(context, gameKey, config, mobile)
-        ChannelType.GUOPAN -> GuopanChannelProvider.sendSms(context, gameKey, config, mobile)
-        else -> Result.failure(IllegalStateException("渠道 ${config.channel.displayName} 不支持短信登录"))
+        verificationToken: String? = null,
+    ): SmsSendResult = when (config.channel) {
+        ChannelType.UC -> UcChannelProvider.sendSms(context, gameKey, config, mobile, countryCode).toSmsSendResult()
+        ChannelType.EWAN -> EwanChannelProvider.sendSms(context, gameKey, config, mobile).toSmsSendResult()
+        ChannelType.GUOPAN -> GuopanChannelProvider.sendSms(context, gameKey, config, mobile).toSmsSendResult()
+        ChannelType.M233 -> M233ChannelProvider.sendSms(context, gameKey, mobile, verificationToken)
+        else -> SmsSendResult.Error("渠道 ${config.channel.displayName} 不支持短信登录")
     }
+
+    fun createSmsCaptcha(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+    ): Result<SmsCaptchaChallenge> = when (config.channel) {
+        ChannelType.M233 -> M233ChannelProvider.createCaptcha(context, gameKey)
+        else -> Result.failure(IllegalStateException("渠道 ${config.channel.displayName} 不支持滑块验证"))
+    }
+
+    fun verifySmsCaptcha(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        token: String,
+        x: Double,
+    ): Result<String> = when (config.channel) {
+        ChannelType.M233 -> M233ChannelProvider.verifyCaptcha(context, gameKey, token, x)
+        else -> Result.failure(IllegalStateException("渠道 ${config.channel.displayName} 不支持滑块验证"))
+    }
+
+    private fun Result<Unit>.toSmsSendResult(): SmsSendResult = fold(
+        onSuccess = { SmsSendResult.Sent() },
+        onFailure = { SmsSendResult.Error(it.message ?: "发送失败") },
+    )
 
     fun loginBySms(
         context: Context,
@@ -83,6 +112,13 @@ internal object ChannelSessionManager {
             multiAccountToken = accountId,
         )
         ChannelType.GUOPAN -> GuopanChannelProvider.loginBySms(
+            context = context,
+            gameKey = gameKey,
+            config = config,
+            mobile = mobile,
+            smsCode = smsCode,
+        )
+        ChannelType.M233 -> M233ChannelProvider.loginBySms(
             context = context,
             gameKey = gameKey,
             config = config,

@@ -181,7 +181,7 @@ internal class MpayProxyServer(context: Context) {
             config != null &&
             config.isConfigured() &&
             ChannelStore.summarizeAccount(appContext, current.gameKey, channel).loggedIn
-        val isIosTarget = mode is ProxyTargetMode.OfficialIos || channel == ChannelType.APPLE
+        val isIosTarget = mode is ProxyTargetMode.OfficialIos || channel?.isOfficialIosChannel == true
         return CallContext(
             current = current,
             mode = mode,
@@ -260,8 +260,8 @@ internal class MpayProxyServer(context: Context) {
             ProxyLog.add("!! ${channel.shortName} 会话已失效，请回本工具重新登录该渠道")
             return ProxyHttpResponse.json(500, """{"code":1001,"reason":"channel_session_expired"}""")
         }
-        val userJson = if (channel == ChannelType.APPLE) {
-            MpayResponsePatchers.buildAppleExchangeUserJson(session, persistAccount = current.persistQrLogin)
+        val userJson = if (channel.isOfficialIosChannel) {
+            MpayResponsePatchers.buildOfficialIosExchangeUserJson(session, persistAccount = current.persistQrLogin)
         } else {
             MpayResponsePatchers.buildChannelExchangeUserJson(session)
         }

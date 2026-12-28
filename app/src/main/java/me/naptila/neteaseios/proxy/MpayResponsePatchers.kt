@@ -34,7 +34,7 @@ internal object MpayResponsePatchers {
         requestedUuid: String?,
     ): Pair<String, Int> {
         val uuid = requestedUuid.orEmpty().ifBlank { "bridge_${channel.id}" }
-        val srcClientType = if (channel == ChannelType.APPLE) 2 else 1
+        val srcClientType = if (channel.isOfficialIosChannel) 2 else 1
         val qrcode = JSONObject().apply {
             put("status", 2)
             put("uuid", uuid)
@@ -52,7 +52,8 @@ internal object MpayResponsePatchers {
         return json to srcClientType
     }
 
-    fun buildAppleExchangeUserJson(session: ChannelSession, persistAccount: Boolean): String {
+    fun buildOfficialIosExchangeUserJson(session: ChannelSession, persistAccount: Boolean): String {
+        val loginType = if (session.channel == ChannelType.IOS_QQ) 10 else 22
         val pcExt = JSONObject().apply {
             put("src_client_type", 2)
             put("is_remember", false)
@@ -64,7 +65,7 @@ internal object MpayResponsePatchers {
             put("id", session.uid)
             put("token", session.session)
             put("login_channel", "netease")
-            put("login_type", 22)
+            put("login_type", loginType)
             put("client_username", session.nick)
             put("display_username", session.nick)
             put("nickname", session.nick)

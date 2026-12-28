@@ -52,10 +52,13 @@ internal object ChannelStore {
         ChannelType.EWAN -> cred.optString("openId").isNotBlank() &&
             (cred.optString("signToken").isNotBlank() || cred.optString("token").isNotBlank())
         ChannelType.M233 -> (cred.optString("gpUin").isNotBlank() && cred.optString("gpToken").isNotBlank()) ||
-            (cred.optString("m233Uuid").isNotBlank() && cred.optString("m233SessionId").isNotBlank())
+            (cred.optString("m233Uuid").isNotBlank() && cred.optString("m233SessionId").isNotBlank()) ||
+            cred.optString("m233AccessToken").isNotBlank() ||
+            cred.optString("m233RefreshToken").isNotBlank()
         ChannelType.GUOPAN -> cred.optString("uin").isNotBlank() && cred.optString("token").isNotBlank()
         ChannelType.KUAISHOU -> cred.optString("gameId").isNotBlank() && cred.optString("gameToken").isNotBlank()
         ChannelType.APPLE -> cred.optString("uid").isNotBlank() && cred.optString("token").isNotBlank()
+        ChannelType.IOS_QQ -> cred.optString("uid").isNotBlank() && cred.optString("token").isNotBlank()
     }
 
     private fun deriveAccountId(channel: ChannelType, cred: JSONObject): String {
@@ -81,6 +84,7 @@ internal object ChannelStore {
             ChannelType.GUOPAN -> cred.optString("uin")
             ChannelType.KUAISHOU -> cred.optString("gameId")
             ChannelType.APPLE -> cred.optString("uid")
+            ChannelType.IOS_QQ -> cred.optString("uid")
         }
         return raw.ifBlank {
             cred.optString("_accountId").ifBlank { "legacy_${channel.id}" }

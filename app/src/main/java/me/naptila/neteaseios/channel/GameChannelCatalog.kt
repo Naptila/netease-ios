@@ -526,7 +526,7 @@ internal object GameChannelCatalog {
         val gameId = resolveGameIdForPackage(context, packageName, detectedGameId)
         val custom = ChannelStore.loadCustomConfig(context, packageName, channel)
         if (custom != null) {
-            return enrichAppleConfig(custom, gameId, detectedGameId)
+            return enrichOfficialIosChannelConfig(custom, gameId, detectedGameId)
         }
 
         val catalog = loadCatalog(context).games
@@ -535,15 +535,15 @@ internal object GameChannelCatalog {
             ?: return null
         val raw = entry.channels[channel.catalogKey] ?: return null
         val parsed = ChannelConfig.fromJson(channel, raw, isCustom = false)
-        return enrichAppleConfig(parsed, entry.gameId, detectedGameId)
+        return enrichOfficialIosChannelConfig(parsed, entry.gameId, detectedGameId)
     }
 
-    private fun enrichAppleConfig(
+    private fun enrichOfficialIosChannelConfig(
         config: ChannelConfig,
         catalogGameId: String,
         detectedGameId: String?,
     ): ChannelConfig? {
-        if (config.channel != ChannelType.APPLE) return config
+        if (!config.channel.isOfficialIosChannel) return config
         if (!config.getBoolean("enabled", true)) return null
         val shortId = config.get("jf_game_id").ifBlank { normalizeShortGameId(catalogGameId) }
         val effectiveGameId = config.get("game_id")

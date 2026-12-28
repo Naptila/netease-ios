@@ -26,6 +26,14 @@ internal enum class ChannelType(
         description = "内置网页登录 Apple ID，游戏内扫码一步直进 iOS 官服，支持多账号切换",
         authKind = ChannelAuthKind.WEBVIEW,
     ),
+    IOS_QQ(
+        id = "ios_qq",
+        loginChannel = "netease",
+        displayName = "iOS QQ",
+        shortName = "iOS QQ",
+        description = "内置网页使用 iOS QQ 授权，游戏内扫码一步直进 iOS 官服，支持多账号切换",
+        authKind = ChannelAuthKind.WEBVIEW,
+    ),
     M4399(
         id = "4399com",
         loginChannel = "4399com",
@@ -119,8 +127,8 @@ internal enum class ChannelType(
         loginChannel = "guopan",
         displayName = "233 乐园渠道服",
         shortName = "233乐园",
-        description = "内置网页完成 233 乐园授权登录并自动续期",
-        authKind = ChannelAuthKind.WEBVIEW,
+        description = "手机号短信验证码登录，双 Token 自动续期",
+        authKind = ChannelAuthKind.SMS,
     ),
     GUOPAN(
         id = "guopan",
@@ -141,6 +149,9 @@ internal enum class ChannelType(
 
     val catalogKey: String
         get() = if (this == MYAPP_QQ) "myapp" else id
+
+    val isOfficialIosChannel: Boolean
+        get() = this == APPLE || this == IOS_QQ
 
     companion object {
         fun fromId(id: String?): ChannelType? = entries.firstOrNull { it.id == id }
@@ -212,6 +223,10 @@ internal data class ChannelConfig(
                 get("package_name").isNotBlank()
         ChannelType.APPLE ->
             getBoolean("enabled", true) && get("game_id").isNotBlank()
+        ChannelType.IOS_QQ ->
+            getBoolean("enabled", true) &&
+                get("qq_app_id").isNotBlank() &&
+                get("game_id").isNotBlank()
     }
 
     fun toJson(): JSONObject {
@@ -340,6 +355,12 @@ internal data class ChannelConfig(
                 "game_id" to "网易 Game ID (如 ma75 / h55)",
                 "jf_game_id" to "短 Game ID (可选)",
             )
+            ChannelType.IOS_QQ -> listOf(
+                "qq_app_id" to "iOS QQ AppID (如 1106654694)",
+                "game_id" to "网易 Game ID (如 aecfscj3iyaaaajx-g-g78)",
+                "jf_game_id" to "短 Game ID (可选)",
+                "enabled" to "是否启用 (true / false)",
+            )
         }
 
         fun defaultSdkVersion(channel: ChannelType): String = when (channel) {
@@ -356,7 +377,7 @@ internal data class ChannelConfig(
             ChannelType.M233 -> "4.7.1.1"
             ChannelType.GUOPAN -> "4.7.1.1"
             ChannelType.KUAISHOU -> "1.5.0.465"
-            ChannelType.APPLE -> "5.19.2"
+            ChannelType.APPLE, ChannelType.IOS_QQ -> "5.19.2"
         }
 
         fun fromJson(channel: ChannelType, obj: JSONObject, isCustom: Boolean): ChannelConfig {
@@ -443,6 +464,22 @@ internal sealed interface QrPollResult {
     data class Success(val nick: String) : QrPollResult
     data class Expired(val message: String) : QrPollResult
     data class Error(val message: String) : QrPollResult
+}
+
+internal data class SmsCaptchaChallenge(
+    val token: String,
+    val bgBase64: String,
+    val pieceBase64: String,
+    val bgWidth: Int,
+    val bgHeight: Int,
+    val pieceWidth: Int,
+    val pieceHeight: Int,
+)
+
+internal sealed interface SmsSendResult {
+    data class Sent(val codeLength: Int = 6) : SmsSendResult
+    data class NeedCaptcha(val message: String) : SmsSendResult
+    data class Error(val message: String) : SmsSendResult
 }
 
 internal sealed interface SmsLoginResult {

@@ -5,16 +5,23 @@ import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,12 +51,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -64,9 +76,13 @@ import me.naptila.neteaseios.channel.ChannelType
 import me.naptila.neteaseios.channel.GameChannelCatalog
 import me.naptila.neteaseios.channel.QrPollResult
 import me.naptila.neteaseios.channel.SmsAccountChoice
+import me.naptila.neteaseios.channel.SmsCaptchaChallenge
 import me.naptila.neteaseios.channel.SmsLoginResult
+import me.naptila.neteaseios.channel.SmsSendResult
 import me.naptila.neteaseios.channel.net.QrBitmapGenerator
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.round
+import kotlin.math.roundToInt
 
 private object SmsCooldownStore {
     private val expiresAtMs = ConcurrentHashMap<ChannelType, Long>()
@@ -309,11 +325,70 @@ internal fun SmsChannelLoginDialog(
     var countryCode by remember { mutableStateOf("86") }
     var mobile by remember { mutableStateOf("") }
     var smsCode by remember { mutableStateOf("") }
+    var maxSmsCodeLen by remember(channel) { mutableIntStateOf(6) }
     var countdown by remember(channel) { mutableIntStateOf(SmsCooldownStore.remainingSeconds(channel)) }
     var busy by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("") }
+    var captcha by remember(channel) { mutableStateOf<SmsCaptchaChallenge?>(null) }
+    var captchaTip by remember(channel) { mutableStateOf("向右拖动滑块完成拼图") }
+    var captchaBusy by remember(channel) { mutableStateOf(false) }
     var pendingSessionToken by remember { mutableStateOf<String?>(null) }
     var pendingAccounts by remember { mutableStateOf<List<SmsAccountChoice>>(emptyList()) }
+
+    fun loadCaptchaChallenge() {
+        captchaBusy = true
+        busy = true
+        statusText = "正在获取滑块验证码…"
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                ChannelSessionManager.createSmsCaptcha(context, gameKey, config)
+            }
+            captchaBusy = false
+            busy = false
+            res.onSuccess { challenge ->
+                captcha = challenge
+                captchaTip = "向右拖动滑块完成拼图"
+                statusText = "请完成滑块验证，通过后自动发送短信"
+            }.onFailure { err ->
+                captcha = null
+                statusText = err.message ?: "获取滑块验证码失败"
+            }
+        }
+    }
+
+    fun requestSendSms(verificationToken: String? = null) {
+        if (busy || countdown > 0) return
+        busy = true
+        statusText = if (verificationToken.isNullOrBlank()) "正在发送验证码…" else "验证通过，正在发送短信…"
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                ChannelSessionManager.sendSms(
+                    context = context,
+                    gameKey = gameKey,
+                    config = config,
+                    mobile = mobile,
+                    countryCode = countryCode,
+                    verificationToken = verificationToken,
+                )
+            }
+            busy = false
+            when (res) {
+                is SmsSendResult.Sent -> {
+                    captcha = null
+                    maxSmsCodeLen = res.codeLength
+                    SmsCooldownStore.start(channel, smsCooldownSeconds)
+                    countdown = SmsCooldownStore.remainingSeconds(channel)
+                    statusText = "验证码已发送，请查收短信"
+                }
+                is SmsSendResult.NeedCaptcha -> {
+                    loadCaptchaChallenge()
+                }
+                is SmsSendResult.Error -> {
+                    statusText = res.message
+                }
+            }
+        }
+    }
 
     LaunchedEffect(channel, countdown) {
         if (countdown > 0) {
@@ -380,37 +455,60 @@ internal fun SmsChannelLoginDialog(
                     ) {
                         OutlinedTextField(
                             value = smsCode,
-                            onValueChange = { smsCode = it.trim().take(8) },
+                            onValueChange = { smsCode = it.trim().take(maxSmsCodeLen.coerceAtLeast(6)) },
                             label = { Text("短信验证码") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f),
                         )
                         FilledTonalButton(
-                            onClick = {
-                                if (busy || countdown > 0) return@FilledTonalButton
-                                busy = true
-                                statusText = "正在发送验证码…"
-                                scope.launch {
-                                    val res = withContext(Dispatchers.IO) {
-                                        ChannelSessionManager.sendSms(context, gameKey, config, mobile, countryCode)
-                                    }
-                                    busy = false
-                                    res.onSuccess {
-                                        SmsCooldownStore.start(channel, smsCooldownSeconds)
-                                        countdown = SmsCooldownStore.remainingSeconds(channel)
-                                        statusText = "验证码已发送，请查收短信"
-                                    }.onFailure { err ->
-                                        statusText = err.message ?: "发送失败"
-                                    }
-                                }
-                            },
-                            enabled = !busy && countdown == 0,
+                            onClick = { requestSendSms() },
+                            enabled = !busy && !captchaBusy && countdown == 0,
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
                         ) {
                             Text(if (countdown > 0) "${countdown}s" else "发验证码")
                         }
+                    }
+
+                    val activeCaptcha = captcha
+                    if (activeCaptcha != null) {
+                        SmsSliderCaptchaBox(
+                            captcha = activeCaptcha,
+                            tipText = captchaTip,
+                            busy = captchaBusy || busy,
+                            onReload = {
+                                if (!captchaBusy && !busy) loadCaptchaChallenge()
+                            },
+                            onSubmit = { x ->
+                                if (captchaBusy || busy) return@SmsSliderCaptchaBox
+                                captchaBusy = true
+                                busy = true
+                                statusText = "正在验证滑块…"
+                                scope.launch {
+                                    val verifyRes = withContext(Dispatchers.IO) {
+                                        ChannelSessionManager.verifySmsCaptcha(
+                                            context = context,
+                                            gameKey = gameKey,
+                                            config = config,
+                                            token = activeCaptcha.token,
+                                            x = x,
+                                        )
+                                    }
+                                    captchaBusy = false
+                                    busy = false
+                                    verifyRes.onSuccess { verificationToken ->
+                                        captcha = null
+                                        requestSendSms(verificationToken)
+                                    }.onFailure { err ->
+                                        captchaTip = err.message ?: "验证失败，请重试"
+                                        statusText = "验证未通过，正在刷新滑块…"
+                                        delay(550L)
+                                        loadCaptchaChallenge()
+                                    }
+                                }
+                            },
+                        )
                     }
 
                     Button(
@@ -519,6 +617,181 @@ internal fun SmsChannelLoginDialog(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) {
                         Text("关闭")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmsSliderCaptchaBox(
+    captcha: SmsCaptchaChallenge,
+    tipText: String,
+    busy: Boolean,
+    onReload: () -> Unit,
+    onSubmit: (Double) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val bgBitmap = remember(captcha.bgBase64) { QrBitmapGenerator.decodeBase64Image(captcha.bgBase64) }
+    val pieceBitmap = remember(captcha.pieceBase64) { QrBitmapGenerator.decodeBase64Image(captcha.pieceBase64) }
+    var fraction by remember(captcha.token) { mutableFloatStateOf(0f) }
+
+    val aspect = remember(captcha.bgWidth, captcha.bgHeight) {
+        if (captcha.bgWidth > 0 && captcha.bgHeight > 0) {
+            captcha.bgWidth.toFloat() / captcha.bgHeight.toFloat()
+        } else {
+            2f
+        }
+    }
+    val pieceWidthRatio = remember(captcha.bgWidth, captcha.pieceWidth) {
+        if (captcha.bgWidth > 0 && captcha.pieceWidth > 0) {
+            (captcha.pieceWidth.toFloat() / captcha.bgWidth.toFloat()).coerceIn(0.05f, 0.5f)
+        } else {
+            47f / 310f
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = scheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, scheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = tipText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = onReload,
+                    enabled = !busy,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.height(28.dp),
+                ) {
+                    Text("换一张", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(aspect)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(scheme.surface),
+            ) {
+                val stageWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                val pieceWidthDp = maxWidth * pieceWidthRatio
+                val maxPieceOffsetPx = (stageWidthPx * (1f - pieceWidthRatio)).coerceAtLeast(0f)
+                if (bgBitmap != null) {
+                    Image(
+                        bitmap = bgBitmap.asImageBitmap(),
+                        contentDescription = "滑块验证码背景图",
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                if (pieceBitmap != null) {
+                    Image(
+                        bitmap = pieceBitmap.asImageBitmap(),
+                        contentDescription = "滑块拼图",
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier
+                            .offset { IntOffset((maxPieceOffsetPx * fraction).roundToInt(), 0) }
+                            .width(pieceWidthDp)
+                            .fillMaxHeight(),
+                    )
+                }
+            }
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(scheme.surface)
+                    .border(1.dp, scheme.outlineVariant, RoundedCornerShape(20.dp))
+                    .pointerInput(captcha.token, busy) {
+                        if (busy) return@pointerInput
+                        val thumbPx = 44.dp.toPx()
+                        val padPx = 2.dp.toPx()
+                        val maxTravelPx = (size.width - thumbPx - padPx * 2f).coerceAtLeast(1f)
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                fraction = (fraction + dragAmount / maxTravelPx).coerceIn(0f, 1f)
+                            },
+                            onDragEnd = {
+                                val rawX = (captcha.bgWidth - captcha.pieceWidth) * fraction.toDouble()
+                                val roundedX = round(rawX * 10.0) / 10.0
+                                if (roundedX < 5.0) {
+                                    fraction = 0f
+                                } else {
+                                    onSubmit(roundedX)
+                                }
+                            },
+                            onDragCancel = {
+                                fraction = 0f
+                            },
+                        )
+                    },
+            ) {
+                val thumbWidth = 44.dp
+                val pad = 2.dp
+                val maxTravel = (maxWidth - thumbWidth - pad * 2).coerceAtLeast(0.dp)
+                val thumbOffset = pad + maxTravel * fraction
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width((thumbOffset + thumbWidth / 2).coerceAtLeast(0.dp))
+                        .background(scheme.primaryContainer.copy(alpha = 0.65f)),
+                )
+                if (fraction <= 0.03f) {
+                    Text(
+                        text = "向右拖动滑块对齐缺口",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = scheme.primary,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .offset(x = thumbOffset, y = pad)
+                        .width(thumbWidth)
+                        .height(36.dp)
+                        .alpha(if (busy) 0.6f else 1f),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (busy) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = scheme.onPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        } else {
+                            Text(
+                                text = "→",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = scheme.onPrimary,
+                            )
+                        }
                     }
                 }
             }

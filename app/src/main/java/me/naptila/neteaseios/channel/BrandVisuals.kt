@@ -48,6 +48,7 @@ internal object BrandVisuals {
         ChannelType.GUOPAN -> BrandVisual(R.drawable.ic_brand_guopan, true, 0xFF00B894.toInt(), 0xFF34D399.toInt(), 0)
         ChannelType.KUAISHOU -> BrandVisual(R.drawable.ic_brand_kuaishou, false, 0xFFFF4906.toInt(), 0xFFFF6B35.toInt(), 7)
         ChannelType.APPLE -> OFFICIAL_IOS
+        ChannelType.IOS_QQ -> BrandVisual(R.drawable.ic_brand_qq, false, 0xFF0EA5E9.toInt(), 0xFF38BDF8.toInt(), 7)
     }
 
     fun forMode(mode: ProxyTargetMode): BrandVisual = when (mode) {

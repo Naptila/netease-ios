@@ -36,8 +36,8 @@ import me.naptila.neteaseios.channel.QrPollResult
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import me.naptila.neteaseios.channel.provider.AppleChannelProvider
 import me.naptila.neteaseios.channel.provider.BaiduChannelProvider
+import me.naptila.neteaseios.channel.provider.QQChannelProvider
 import me.naptila.neteaseios.channel.provider.KuaishouChannelProvider
-import me.naptila.neteaseios.channel.provider.M233ChannelProvider
 import me.naptila.neteaseios.channel.provider.M4399ChannelProvider
 import me.naptila.neteaseios.channel.provider.MyAppQqChannelProvider
 import me.naptila.neteaseios.channel.provider.OppoChannelProvider
@@ -309,7 +309,7 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                 val u = url ?: return
                 if (channel == ChannelType.VIVO && isVivoCallback(u)) {
                     completeVivo(u)
-                } else if (channel == ChannelType.MYAPP_QQ) {
+                } else if (channel == ChannelType.MYAPP_QQ || channel == ChannelType.IOS_QQ) {
                     handleNavigationUrl(u)
                 } else if (channel == ChannelType.BAIDU) {
                     checkBaiduCookies(u)
@@ -361,13 +361,13 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                 statusView.text = "请在下方完成 QQ 账号授权"
                 wv.loadUrl(MyAppQqChannelProvider.buildLoginUrl(config))
             }
+            ChannelType.IOS_QQ -> {
+                statusView.text = "请在下方完成 iOS QQ 账号授权"
+                wv.loadUrl(QQChannelProvider.buildLoginUrl(config))
+            }
             ChannelType.BAIDU -> {
                 statusView.text = "请在下方登录百度账号"
                 wv.loadUrl(BaiduChannelProvider.LOGIN_URL)
-            }
-            ChannelType.M233 -> {
-                statusView.text = "请在下方完成 233 乐园账号授权"
-                wv.loadUrl(M233ChannelProvider.buildLoginUrl(config))
             }
             ChannelType.KUAISHOU -> {
                 statusView.text = "请在下方完成快手账号登录与授权"
@@ -733,18 +733,27 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                     return true
                 }
             }
-            ChannelType.BAIDU -> {
-                if (checkBaiduCookies(url)) {
-                    return true
+            ChannelType.IOS_QQ -> {
+                val parsed = Uri.parse(url)
+                val isQqCallback = url.contains("tauth.qq.com") ||
+                    (parsed.host == "imgcache.qq.com" &&
+                        parsed.path == "/open/connect/widget/mobile/login/proxy.htm")
+                if (isQqCallback) {
+                    val queryMap = ChannelHttp.parseQuery(url.substringAfter('?', "").substringBefore('#'))
+                    val fragMap = ChannelHttp.parseQuery(parsed.fragment.orEmpty())
+                    val at = fragMap["access_token"].orEmpty().ifBlank { queryMap["access_token"].orEmpty() }
+                    val openid = fragMap["openid"].orEmpty().ifBlank { queryMap["openid"].orEmpty() }
+                    if (at.isNotBlank()) {
+                        completeIosQqToken(at, openid)
+                        return true
+                    }
                 }
-                val lower = url.lowercase()
-                if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+                if (url.startsWith("auth://")) {
                     return true
                 }
             }
-            ChannelType.M233 -> {
-                if (url.startsWith(M233ChannelProvider.CALLBACK_PREFIX)) {
-                    completeM233(url)
+            ChannelType.BAIDU -> {
+                if (checkBaiduCookies(url)) {
                     return true
                 }
                 val lower = url.lowercase()
@@ -856,6 +865,26 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
         }.start()
     }
 
+    private fun completeIosQqToken(accessToken: String, openid: String) {
+        if (!handled.compareAndSet(false, true)) return
+        runOnUiThread { statusView.text = "已捕获 iOS QQ 授权，正在登录网易 iOS 官服..." }
+        Thread {
+            runCatching {
+                QQChannelProvider.completeOAuthToken(this, gameKey, config, accessToken, openid)
+            }.onSuccess { nick ->
+                ProxyLog.add("[iOS QQ] 登录成功: $nick")
+                runOnUiThread { finishWithSuccess(nick) }
+            }.onFailure { err ->
+                handled.set(false)
+                ProxyLog.add("[iOS QQ] 登录失败: ${err.message}")
+                runOnUiThread {
+                    statusView.text = "登录失败: ${err.message}"
+                    Toast.makeText(this, err.message ?: "登录失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     private fun checkBaiduCookies(url: String): Boolean {
         if (handled.get()) return true
         val cm = CookieManager.getInstance()
@@ -901,26 +930,6 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                 runOnUiThread {
                     statusView.text = "百度授权失败: ${err.message}"
                     Toast.makeText(this, err.message ?: "百度授权失败", Toast.LENGTH_LONG).show()
-                }
-            }
-        }.start()
-    }
-
-    private fun completeM233(callbackUrl: String) {
-        if (!handled.compareAndSet(false, true)) return
-        runOnUiThread { statusView.text = "已捕获 233 乐园授权，正在换取渠道凭据..." }
-        Thread {
-            runCatching {
-                M233ChannelProvider.handleCallback(this, gameKey, config, callbackUrl)
-            }.onSuccess { nick ->
-                ProxyLog.add("[233乐园] 登录成功: $nick")
-                runOnUiThread { finishWithSuccess(nick) }
-            }.onFailure { err ->
-                handled.set(false)
-                ProxyLog.add("[233乐园] 换取凭据失败: ${err.message}")
-                runOnUiThread {
-                    statusView.text = "233 乐园授权失败: ${err.message}"
-                    Toast.makeText(this, err.message ?: "233 乐园授权失败", Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
