@@ -47,7 +47,9 @@ internal object ChannelStore {
         ChannelType.OPPO -> cred.optJSONObject("loginResp")?.optJSONObject("accountToken")?.optString("idToken")?.isNotBlank() == true
         ChannelType.MYAPP -> cred.optString("openid").isNotBlank() && cred.optString("atk").isNotBlank()
         ChannelType.MYAPP_QQ -> cred.optString("openid").isNotBlank() && cred.optString("atk").isNotBlank()
-        ChannelType.UC -> cred.optString("sid").isNotBlank() || cred.optString("refreshToken").isNotBlank()
+        ChannelType.UC -> cred.optString("sid").isNotBlank() ||
+            cred.optString("refreshToken").isNotBlank() ||
+            cred.optString("serviceTicket").isNotBlank()
         ChannelType.BAIDU -> cred.optString("gpUin").isNotBlank() && cred.optString("gpToken").isNotBlank()
         ChannelType.EWAN -> cred.optString("openId").isNotBlank() &&
             (cred.optString("signToken").isNotBlank() || cred.optString("token").isNotBlank())
@@ -74,7 +76,8 @@ internal object ChannelStore {
                 .ifBlank { cred.optString("chosenAccountId") }
             ChannelType.MYAPP -> cred.optString("openid")
             ChannelType.MYAPP_QQ -> cred.optString("openid")
-            ChannelType.UC -> cred.optString("accountId")
+            ChannelType.UC -> cred.optString("passportKey")
+                .ifBlank { cred.optString("accountId") }
             ChannelType.BAIDU -> cred.optString("gpUin")
                 .ifBlank { cred.optString("bdUid") }
             ChannelType.EWAN -> cred.optString("openId")
@@ -119,12 +122,14 @@ internal object ChannelStore {
         val subs = when (channel) {
             ChannelType.VIVO -> parseSubAccounts(cred.optJSONArray("subAccounts"), "subOpenId", "nickName")
             ChannelType.OPPO -> parseSubAccounts(cred.optJSONArray("accounts"), "accountId", "label")
+            ChannelType.UC -> parseSubAccounts(cred.optJSONArray("subAccounts"), "subOpenId", "nickName")
             ChannelType.GUOPAN -> parseSubAccounts(cred.optJSONArray("subAccounts"), "gameUid", "name")
             else -> emptyList()
         }
         val selectedSubId = when (channel) {
             ChannelType.VIVO -> cred.optString("subOpenId")
             ChannelType.OPPO -> cred.optString("chosenAccountId")
+            ChannelType.UC -> cred.optString("accountId")
             ChannelType.GUOPAN -> cred.optString("gameUid")
             else -> ""
         }

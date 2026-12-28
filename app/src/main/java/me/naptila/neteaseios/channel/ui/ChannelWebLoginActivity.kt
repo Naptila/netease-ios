@@ -1,6 +1,7 @@
 package me.naptila.neteaseios.channel.ui
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -680,6 +681,16 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                         runOnUiThread { statusView.text = poll.message }
                         break
                     }
+                    is QrPollResult.NeedGrant -> {
+                        pollingActive.set(false)
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                statusView.text = poll.message
+                                showHonorGrantConfirmDialog(poll.message, poll.tip)
+                            }
+                        }
+                        break
+                    }
                     is QrPollResult.Scanned -> {
                         runOnUiThread { statusView.text = poll.message }
                     }
@@ -687,6 +698,48 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                 }
             }
         }.start()
+    }
+
+    private fun showHonorGrantConfirmDialog(message: String, tip: String) {
+        val body = if (tip.isNotBlank()) "$message\n$tip" else message
+        AlertDialog.Builder(this)
+            .setTitle("确认授权登录")
+            .setMessage(body)
+            .setCancelable(false)
+            .setNegativeButton("取消") { _, _ ->
+                ChannelSessionManager.cancelQr(gameKey, channel)
+                finish()
+            }
+            .setPositiveButton("确认授权并登录") { _, _ ->
+                statusView.text = "正在授权并登录…"
+                Thread {
+                    val res = runCatching {
+                        ChannelSessionManager.confirmQrGrant(this, gameKey, config)
+                    }.getOrElse { QrPollResult.Error(it.message ?: "授权异常") }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        when (res) {
+                            is QrPollResult.Success -> {
+                                if (handled.compareAndSet(false, true)) {
+                                    finishWithSuccess(res.nick)
+                                }
+                            }
+                            is QrPollResult.Expired -> {
+                                statusView.text = res.message
+                                Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+                            }
+                            is QrPollResult.Error -> {
+                                statusView.text = res.message
+                                Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+                            }
+                            else -> {
+                                statusView.text = "授权失败，请重试"
+                            }
+                        }
+                    }
+                }.start()
+            }
+            .show()
     }
 
     // ── 4399 / VIVO / MyApp QQ URL Navigation Interception ──────────────

@@ -87,7 +87,7 @@ internal object HuaweiChannelProvider {
         return QrStartResult(
             qrText = content,
             webUrl = content,
-            tip = "请用华为手机扫码，或点击「本机网页登录」在浏览器完成授权",
+            tip = "请使用手机扫码登录，或点下方「网页登录」",
         )
     }
 
@@ -109,7 +109,7 @@ internal object HuaweiChannelProvider {
                 val rc = scan.optString("resultCode").ifBlank { scan.optString("errorCode") }
                 ProxyLog.add("[DBG][华为] async HTTP ${resp.statusCode} pending (rc=$rc, keys=[$keys])")
             }
-            return QrPollResult.Pending("等待华为账号扫码/网页确认...")
+            return QrPollResult.Pending("等待扫码或网页确认…")
         }
         if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
             ProxyLog.add("[DBG][华为] async 已拿到授权，开始 loginByQrCode (site=${scan.optString("siteID", "1")}, acctType=${scan.optString("accountType", "0")})")

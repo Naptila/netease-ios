@@ -80,6 +80,8 @@ import me.naptila.neteaseios.channel.SmsCaptchaChallenge
 import me.naptila.neteaseios.channel.SmsLoginResult
 import me.naptila.neteaseios.channel.SmsSendResult
 import me.naptila.neteaseios.channel.net.QrBitmapGenerator
+import me.naptila.neteaseios.channel.provider.OppoChannelProvider
+import me.naptila.neteaseios.channel.provider.VivoChannelProvider
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.round
 import kotlin.math.roundToInt
@@ -118,6 +120,7 @@ internal fun QrChannelLoginDialog(
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
     var reloadNonce by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -125,6 +128,8 @@ internal fun QrChannelLoginDialog(
     var tipText by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf("正在获取二维码…") }
     var terminalError by remember { mutableStateOf(false) }
+    var needGrant by remember { mutableStateOf(false) }
+    var granting by remember { mutableStateOf(false) }
     var handedOffToWeb by remember { mutableStateOf(false) }
 
     DisposableEffect(gameKey, channel) {
@@ -138,6 +143,8 @@ internal fun QrChannelLoginDialog(
     LaunchedEffect(gameKey, channel, reloadNonce) {
         loading = true
         terminalError = false
+        needGrant = false
+        granting = false
         qrBitmap = null
         webUrl = null
         statusText = "正在获取二维码…"
@@ -148,6 +155,11 @@ internal fun QrChannelLoginDialog(
         startResult.onFailure { err ->
             loading = false
             terminalError = true
+            webUrl = when (channel) {
+                ChannelType.VIVO -> VivoChannelProvider.LOGIN_URL
+                ChannelType.OPPO -> OppoChannelProvider.LOGIN_URL
+                else -> null
+            }
             statusText = err.message ?: "二维码获取失败"
             return@LaunchedEffect
         }
@@ -176,6 +188,12 @@ internal fun QrChannelLoginDialog(
             when (poll) {
                 is QrPollResult.Pending -> statusText = poll.message
                 is QrPollResult.Scanned -> statusText = poll.message
+                is QrPollResult.NeedGrant -> {
+                    needGrant = true
+                    statusText = poll.message
+                    tipText = poll.tip
+                    return@LaunchedEffect
+                }
                 is QrPollResult.Success -> {
                     statusText = "登录成功：${poll.nick}"
                     onSuccess(poll.nick)
@@ -222,25 +240,27 @@ internal fun QrChannelLoginDialog(
                     color = scheme.onSurface,
                 )
 
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.White,
-                    border = BorderStroke(1.dp, scheme.outlineVariant),
-                    modifier = Modifier.size(228.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(12.dp)) {
-                        when {
-                            loading -> CircularProgressIndicator(modifier = Modifier.size(32.dp))
-                            qrBitmap != null -> Image(
-                                bitmap = qrBitmap!!.asImageBitmap(),
-                                contentDescription = "渠道登录二维码",
-                                modifier = Modifier.size(204.dp),
-                            )
-                            else -> Text(
-                                text = "暂无二维码",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.DarkGray,
-                            )
+                if (!needGrant) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, scheme.outlineVariant),
+                        modifier = Modifier.size(228.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(12.dp)) {
+                            when {
+                                loading -> CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                                qrBitmap != null -> Image(
+                                    bitmap = qrBitmap!!.asImageBitmap(),
+                                    contentDescription = "渠道登录二维码",
+                                    modifier = Modifier.size(204.dp),
+                                )
+                                else -> Text(
+                                    text = "暂无二维码",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.DarkGray,
+                                )
+                            }
                         }
                     }
                 }
@@ -269,17 +289,64 @@ internal fun QrChannelLoginDialog(
                     )
                 }
 
-                val sameDeviceUrl = webUrl
-                if (!sameDeviceUrl.isNullOrBlank()) {
+                if (needGrant) {
                     Button(
                         onClick = {
-                            handedOffToWeb = true
-                            onOpenSameDeviceWeb(sameDeviceUrl)
+                            if (granting) return@Button
+                            granting = true
+                            terminalError = false
+                            statusText = "正在授权并登录…"
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    runCatching { ChannelSessionManager.confirmQrGrant(context, gameKey, config) }
+                                        .getOrElse { QrPollResult.Error(it.message ?: "授权异常") }
+                                }
+                                granting = false
+                                when (res) {
+                                    is QrPollResult.Success -> {
+                                        statusText = "登录成功：${res.nick}"
+                                        onSuccess(res.nick)
+                                    }
+                                    is QrPollResult.Expired -> {
+                                        needGrant = false
+                                        terminalError = true
+                                        statusText = res.message
+                                    }
+                                    is QrPollResult.Error -> {
+                                        needGrant = false
+                                        terminalError = true
+                                        statusText = res.message
+                                    }
+                                    else -> {
+                                        needGrant = false
+                                        terminalError = true
+                                        statusText = "授权失败，请重新扫码"
+                                    }
+                                }
+                            }
                         },
+                        enabled = !granting,
                         shape = RoundedCornerShape(13.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("本机网页直接登录")
+                        Text(if (granting) "授权中…" else "确认授权并登录")
+                    }
+                } else {
+                    val sameDeviceUrl = webUrl
+                    if (!sameDeviceUrl.isNullOrBlank()) {
+                        val isStandaloneWebFallback = channel == ChannelType.VIVO || channel == ChannelType.OPPO
+                        Button(
+                            onClick = {
+                                if (!isStandaloneWebFallback) {
+                                    handedOffToWeb = true
+                                }
+                                onOpenSameDeviceWeb(sameDeviceUrl)
+                            },
+                            shape = RoundedCornerShape(13.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("网页登录")
+                        }
                     }
                 }
 

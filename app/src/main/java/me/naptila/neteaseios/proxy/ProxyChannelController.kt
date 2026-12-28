@@ -26,6 +26,7 @@ import me.naptila.neteaseios.channel.ChannelVerifyResult
 import me.naptila.neteaseios.channel.GameChannelCatalog
 import me.naptila.neteaseios.channel.provider.GuopanChannelProvider
 import me.naptila.neteaseios.channel.provider.OppoChannelProvider
+import me.naptila.neteaseios.channel.provider.UcChannelProvider
 import me.naptila.neteaseios.channel.provider.VivoChannelProvider
 import me.naptila.neteaseios.channel.ui.ChannelWebLoginActivity
 import me.naptila.neteaseios.ui.BridgeUiState
@@ -199,13 +200,14 @@ internal class ProxyChannelController(
         val gid = state.effectiveGameId
         activeQrDialog = null
         if (!pkg.isNullOrBlank()) {
+            val useQrPollingWeb = channel == ChannelType.HUAWEI || channel == ChannelType.HONOR
             launchWebLogin(
                 ChannelWebLoginActivity.createIntent(
                     context = context,
                     channel = channel,
                     packageName = pkg,
                     detectedGameId = gid,
-                    qrWebUrl = webUrl,
+                    qrWebUrl = if (useQrPollingWeb) webUrl else null,
                 ),
             )
         }
@@ -319,9 +321,15 @@ internal class ProxyChannelController(
                     }
                     refreshChannelState()
                     syncRunningProxyTargetIfNeeded()
-                    val label = result.nick.ifBlank { latestSummary.nick }
+                    val refreshedSummary = ChannelStore.summarizeAccount(context, gameKey, channel)
+                    val label = result.nick.ifBlank { refreshedSummary.nick }
                     val nickSuffix = if (label.isNotBlank()) "（$label）" else ""
-                    showMessage("「${channel.shortName}」$nickSuffix 凭证有效，已自动续期。", StatusTone.Success)
+                    val msg = if (refreshedSummary.subAccounts.isNotEmpty()) {
+                        "「${channel.shortName}」$nickSuffix 凭证有效，已同步 ${refreshedSummary.subAccounts.size} 个小号。"
+                    } else {
+                        "「${channel.shortName}」$nickSuffix 凭证有效，已自动续期。"
+                    }
+                    showMessage(msg, StatusTone.Success)
                 }
                 is ChannelVerifyResult.Expired -> {
                     updateState {
@@ -393,6 +401,25 @@ internal class ProxyChannelController(
                     showMessage("已切换 VIVO 小号，重新冷启或点扫码登录生效。", StatusTone.Success)
                 } else {
                     showMessage("切换 VIVO 小号失败，请重新登录 VIVO 账号。", StatusTone.Warning)
+                }
+            }
+            return
+        }
+        if (channel == ChannelType.UC) {
+            val config = GameChannelCatalog.resolveConfig(context, pkg, detectedGid, ChannelType.UC) ?: return
+            showMessage("正在切换九游小号...", StatusTone.Neutral)
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    UcChannelProvider.switchSubAccount(context, gameKey, config, subId)
+                }
+                result.onSuccess {
+                    updateState { it.copy(expiredChannels = it.expiredChannels - ChannelType.UC) }
+                    refreshChannelState()
+                    syncRunningProxyTargetIfNeeded()
+                    showMessage("已切换九游小号，重新冷启或点扫码登录生效。", StatusTone.Success)
+                }.onFailure { err ->
+                    refreshChannelState()
+                    showMessage("切换九游小号失败：${err.message ?: "请重新登录九游账号"}。", StatusTone.Warning)
                 }
             }
         }

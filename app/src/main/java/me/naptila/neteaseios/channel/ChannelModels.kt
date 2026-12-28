@@ -55,7 +55,7 @@ internal enum class ChannelType(
         loginChannel = "huawei",
         displayName = "华为渠道服",
         shortName = "华为",
-        description = "华为扫码或本机网页登录，实时签发登录凭据",
+        description = "扫码或网页登录华为账号，实时签发登录凭据",
         authKind = ChannelAuthKind.QR_WEB,
     ),
     HONOR(
@@ -63,7 +63,7 @@ internal enum class ChannelType(
         loginChannel = "honor_sdk",
         displayName = "荣耀渠道服",
         shortName = "荣耀",
-        description = "荣耀扫码或本机网页登录并自动续期",
+        description = "扫码或网页登录荣耀账号并自动续期",
         authKind = ChannelAuthKind.QR_WEB,
     ),
     VIVO(
@@ -71,16 +71,16 @@ internal enum class ChannelType(
         loginChannel = "nearme_vivo",
         displayName = "VIVO 渠道服",
         shortName = "VIVO",
-        description = "内置网页登录 VIVO 账号，支持小号切换",
-        authKind = ChannelAuthKind.WEBVIEW,
+        description = "扫码或网页登录 VIVO 账号，支持小号切换",
+        authKind = ChannelAuthKind.QR_WEB,
     ),
     OPPO(
         id = "oppo",
         loginChannel = "oppo",
         displayName = "OPPO 渠道服",
         shortName = "OPPO",
-        description = "内置网页登录 OPPO 欢太账号，支持角色小号切换",
-        authKind = ChannelAuthKind.WEBVIEW,
+        description = "扫码或网页登录 OPPO 欢太账号，支持角色小号切换",
+        authKind = ChannelAuthKind.QR_WEB,
     ),
     MYAPP(
         id = "myapp",
@@ -103,7 +103,7 @@ internal enum class ChannelType(
         loginChannel = "uc_platform",
         displayName = "九游 / UC 渠道服",
         shortName = "九游",
-        description = "手机号短信验证码登录，支持多账号选择与自动续期",
+        description = "手机号短信验证码登录，支持小号切换与自动续期",
         authKind = ChannelAuthKind.SMS,
     ),
     BAIDU(
@@ -461,6 +461,7 @@ internal data class QrStartResult(
 internal sealed interface QrPollResult {
     data class Pending(val message: String) : QrPollResult
     data class Scanned(val message: String) : QrPollResult
+    data class NeedGrant(val message: String, val tip: String) : QrPollResult
     data class Success(val nick: String) : QrPollResult
     data class Expired(val message: String) : QrPollResult
     data class Error(val message: String) : QrPollResult

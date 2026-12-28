@@ -7,6 +7,8 @@ import me.naptila.neteaseios.channel.ChannelConfig
 import me.naptila.neteaseios.channel.ChannelSession
 import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.QrPollResult
+import me.naptila.neteaseios.channel.QrStartResult
 import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import org.json.JSONArray
@@ -17,6 +19,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 internal object OppoChannelProvider {
@@ -45,6 +48,30 @@ internal object OppoChannelProvider {
     private const val OPEN_ACCOUNT_BASE = "https://uc-client-cn.heytapmobi.com"
     private const val AUTH_VERIFY_BASE = "https://client-uc.heytapmobi.com"
     private const val GAMESDK_BASE = "https://isdk.heytapmobi.com"
+
+    private const val ID_V1_BASE_URL = "https://id-cn.heytap.com"
+    private const val ID_V1_SIGN_KEY = "4iAEb620alQ8s8c8ss8o0K8sS"
+    private const val ID_V1_SIGN_SECRET = "80620774fE983aab1E8C564e3f213b62"
+    private const val ID_V1_AC_APP_KEY = "CuGsbe6HdAe6vDBHFew2Di"
+    private const val ID_V1_RSA_PUB_SPKI =
+        "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDpgSW5VkZ6/xvh+wMXezrOokNd" +
+            "iupuvuMj4RVJy44byWDupl4H37z907A26RVdFzMeyLUQB4rsDIaXdxCODlljWW+/" +
+            "K96uF5MsDtOFUBw7VlOclIjcYTv/YDQEul8JoXoOuy1Yf3b5sbTpTuVTcl97tAuL" +
+            "J8PoGe2K7N3B1eUQqQIDAQAB"
+    private const val ID_V1_SCENE_WEB = "7ZnczV5V9PmYBpMCKTiL"
+    private const val ID_V1_SCENE_ANDROID_SDK = "99m1eE15MAUPz7pEtMUw"
+
+    private data class PendingOppoQr(
+        val deviceId: String,
+        val traceId: String,
+        val aesKey: String,
+        val aesIv: String,
+        val encKey: String,
+        val encIv: String,
+        val qid: String,
+    )
+
+    private val pendingQr = ConcurrentHashMap<String, PendingOppoQr>()
 
     private const val SIGN2_OAK = "a78b923440df20ce"
     private const val SIGN2_SALT = "a31cfccd172003e00f5ac59c95387a3b"
@@ -597,6 +624,256 @@ internal object OppoChannelProvider {
             throw IllegalStateException("OPPO GameSDK latest-role HTTP ${raw.statusCode}")
         }
         return decodeLatestGameAccountsDto(raw.bodyBytes)
+    }
+
+    // ── QR Login (Identity V1 Envelope) ─────────────────────────────────
+
+    private fun createQrSessionCtx(qid: String = ""): PendingOppoQr {
+        val aesKey = ChannelCrypto.randomHex(16)
+        val aesIv = ChannelCrypto.randomHex(16)
+        val encKey = Base64.encodeToString(
+            ChannelCrypto.rsaOaepSha1Encrypt(aesKey.toByteArray(StandardCharsets.UTF_8), ID_V1_RSA_PUB_SPKI),
+            Base64.NO_WRAP,
+        )
+        val encIv = Base64.encodeToString(
+            ChannelCrypto.rsaOaepSha1Encrypt(aesIv.toByteArray(StandardCharsets.UTF_8), ID_V1_RSA_PUB_SPKI),
+            Base64.NO_WRAP,
+        )
+        return PendingOppoQr(
+            deviceId = ChannelCrypto.randomHex(32),
+            traceId = "LG_${ChannelCrypto.randomHex(32)}",
+            aesKey = aesKey,
+            aesIv = aesIv,
+            encKey = encKey,
+            encIv = encIv,
+            qid = qid,
+        )
+    }
+
+    private fun identityV1Post(
+        ctx: PendingOppoQr,
+        path: String,
+        bodyObj: JSONObject,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): JSONObject {
+        val plain = bodyObj.toString()
+        val reqTime = System.currentTimeMillis().toString()
+        val rb = ChannelCrypto.md5Hex(plain)
+        val sigStr = "requestBody=$rb&requestTime=$reqTime&signAlgorithm=HMAC1_SK$ID_V1_SIGN_KEY"
+        val sign = ChannelCrypto.hmacSha1Base64(ID_V1_SIGN_SECRET, sigStr)
+        val keyBytes = ctx.aesKey.toByteArray(StandardCharsets.UTF_8)
+        val ivBytes = ctx.aesIv.toByteArray(StandardCharsets.UTF_8)
+        val encData = Base64.encodeToString(
+            ChannelCrypto.aes128CtrCrypt(plain.toByteArray(StandardCharsets.UTF_8), keyBytes, ivBytes),
+            Base64.NO_WRAP,
+        )
+        val payload = JSONObject.quote("${ctx.encKey}.${ctx.encIv}.$encData")
+        val headers = linkedMapOf(
+            "Content-Type" to "application/json;charset=UTF-8",
+            "Accept" to "application/json",
+            "X-Envelope-Version" to "V1",
+            "X-Sign-Key" to ID_V1_SIGN_KEY,
+            "X-Sign" to sign,
+            "X-RequestTime" to reqTime,
+            "X-App-AcAppKey" to ID_V1_AC_APP_KEY,
+            "X-App-DeviceId" to ctx.deviceId,
+            "X-App-FromHT" to "true",
+            "X-App-OverseaClient" to "false",
+            "X-App-TraceId" to ctx.traceId,
+            "X-Biz-AppKey" to BIZ_APP_KEY,
+            "X-Device-Brand" to "OPPO",
+            "X-Device-ClientType" to "WEB",
+            "X-Web-Client-Type" to "pc",
+            "X-Timezone" to "GMT+8",
+            "Accept-Language" to "zh-CN",
+        )
+        headers.putAll(extraHeaders)
+        val resp = ChannelHttp.request("$ID_V1_BASE_URL$path", "POST", headers, payload)
+        val raw = resp.body.trim()
+        if (raw.isEmpty()) {
+            throw IllegalStateException("OPPO 扫码接口空响应 HTTP ${resp.statusCode}")
+        }
+        if (raw.startsWith("{")) {
+            return JSONObject(raw)
+        }
+        val decBytes = ChannelCrypto.aes128CtrCrypt(Base64.decode(raw, Base64.DEFAULT), keyBytes, ivBytes)
+        return JSONObject(String(decBytes, StandardCharsets.UTF_8))
+    }
+
+    private fun extractV1Err(res: JSONObject?, fallback: String): String {
+        val msg = res?.optJSONObject("error")?.optString("message").orEmpty().ifBlank { fallback }
+        val code = if (res != null && res.has("code")) res.optInt("code", -1).toString() else ""
+        return if (code.isNotBlank()) "$msg (code=$code)" else msg
+    }
+
+    fun startQr(gameKey: String, config: ChannelConfig): QrStartResult {
+        require(config.get("package_name").isNotBlank()) { "当前游戏缺少 OPPO 包名配置" }
+        val ctx = createQrSessionCtx()
+        val res = identityV1Post(
+            ctx = ctx,
+            path = "/identity/v1/authn/scan-code/generate-qrcode",
+            bodyObj = JSONObject().put("appId", "usercenter-web"),
+        )
+        val data = res.optJSONObject("data")
+        val qid = data?.optString("qid").orEmpty().trim()
+        val qrcodeUrl = data?.optString("qrcodeUrl").orEmpty().trim()
+        if (res.optInt("code", -1) != 200 || qid.isBlank() || qrcodeUrl.isBlank()) {
+            throw IllegalStateException("OPPO 二维码获取失败：${extractV1Err(res, "未知错误")}")
+        }
+        val qrImgB64 = if (qrcodeUrl.startsWith("http://", ignoreCase = true) ||
+            qrcodeUrl.startsWith("https://", ignoreCase = true)
+        ) {
+            val imgResp = ChannelHttp.requestRaw(qrcodeUrl, "GET")
+            if (imgResp.statusCode !in 200..299 || imgResp.bodyBytes.isEmpty()) {
+                throw IllegalStateException("OPPO 二维码图片下载失败 (HTTP ${imgResp.statusCode})")
+            }
+            Base64.encodeToString(imgResp.bodyBytes, Base64.NO_WRAP)
+        } else {
+            qrcodeUrl
+        }
+        pendingQr[gameKey] = ctx.copy(qid = qid)
+        return QrStartResult(
+            qrImageBase64 = qrImgB64,
+            webUrl = LOGIN_URL,
+            tip = "请使用手机，进入“设置-账号”扫码登录，或点下方「网页登录」",
+        )
+    }
+
+    fun pollQr(context: Context, gameKey: String, config: ChannelConfig): QrPollResult {
+        val p = pendingQr[gameKey]
+            ?: return QrPollResult.Expired("二维码会话已过期，请刷新二维码")
+        val stRes = identityV1Post(
+            ctx = p,
+            path = "/identity/v1/authn/scan-code/check-qrcode",
+            bodyObj = JSONObject().put("qid", p.qid),
+        )
+        val stData = stRes.optJSONObject("data")
+        if (stRes.optInt("code", -1) != 200 || stData == null) {
+            return QrPollResult.Error("OPPO 扫码状态查询失败：${extractV1Err(stRes, "未知错误")}")
+        }
+        val st = stData.optString("qrCodeStatus")
+        when (st) {
+            "INITIAL" -> return QrPollResult.Pending("等待扫码确认…")
+            "SCANNED" -> return QrPollResult.Scanned("已扫码，请在手机端确认登录…")
+            "EXPIRED", "INVALID", "CANCELED_LOGIN", "CANCELED_AUTHORIZE" -> {
+                pendingQr.remove(gameKey)
+                val msg = if (st.startsWith("CANCELED")) "已取消扫码登录" else "二维码已过期，请重新生成"
+                return QrPollResult.Expired(msg)
+            }
+            "CONFIRMED" -> Unit
+            else -> return QrPollResult.Pending("等待确认 ($st)…")
+        }
+
+        val sdkHeaders = mapOf(
+            "X-Biz-AppId" to APP_ID,
+            "X-App-HostPackage" to PKG_HOST,
+            "X-Biz-Package" to PKG_HOST,
+            "X-Biz-Version" to "2.1.27_efe796d_250819_outgoing_dom",
+            "X-Sdk-Type" to "open",
+            "X-Sdk-Version" to "2.2.2",
+            "X-Protocol-Version" to "3.0",
+            "X-App" to JSONObject().apply {
+                put("appPackage", PKG_HOST)
+                put("hostPackage", PKG_HOST)
+                put("appVersion", APP_VERSION)
+                put("ucPackage", PKG_ACCOUNT_SDK)
+                put("fromHT", "true")
+            }.toString(),
+        )
+
+        var checkRes = identityV1Post(
+            ctx = p,
+            path = "/identity/v1/authn/check",
+            bodyObj = JSONObject().apply {
+                put("accountId", p.qid)
+                put("sceneId", ID_V1_SCENE_WEB)
+                put("fromRegisterPage", false)
+                put("deviceToken", "{}")
+            },
+            extraHeaders = mapOf("X-Validation-Method" to "scan"),
+        )
+        var processToken = if (checkRes.optInt("code", -1) == 200) {
+            checkRes.optJSONObject("data")?.optString("processToken").orEmpty()
+        } else {
+            ""
+        }
+        if (processToken.isBlank()) {
+            val retryHeaders = LinkedHashMap<String, String>(sdkHeaders.size + 1).apply {
+                put("X-Validation-Method", "scan")
+                putAll(sdkHeaders)
+            }
+            val retryRes = identityV1Post(
+                ctx = p,
+                path = "/identity/v1/authn/check",
+                bodyObj = JSONObject().apply {
+                    put("accountId", p.qid)
+                    put("sceneId", ID_V1_SCENE_ANDROID_SDK)
+                    put("fromRegisterPage", false)
+                    put("deviceToken", "{}")
+                },
+                extraHeaders = retryHeaders,
+            )
+            val retryToken = if (retryRes.optInt("code", -1) == 200) {
+                retryRes.optJSONObject("data")?.optString("processToken").orEmpty()
+            } else {
+                ""
+            }
+            if (retryToken.isNotBlank()) {
+                checkRes = retryRes
+                processToken = retryToken
+            } else {
+                pendingQr.remove(gameKey)
+                return QrPollResult.Error("OPPO 扫码校验失败 [check]：${extractV1Err(checkRes, "无 processToken")}")
+            }
+        }
+
+        val valRes = identityV1Post(
+            ctx = p,
+            path = "/identity/v1/authn/validate",
+            bodyObj = JSONObject()
+                .put("validateParam", JSONObject())
+                .put("processToken", processToken),
+            extraHeaders = mapOf("X-Validation-Method" to "scan"),
+        )
+        val ticket = if (valRes.optInt("code", -1) == 200) {
+            valRes.optJSONObject("data")?.optString("ticket").orEmpty()
+        } else {
+            ""
+        }
+        if (ticket.isBlank()) {
+            pendingQr.remove(gameKey)
+            return QrPollResult.Error("OPPO 扫码确认失败 [validate]：${extractV1Err(valRes, "无 ticket")}")
+        }
+
+        val loginRes = identityV1Post(
+            ctx = p,
+            path = "/identity/v1/authn/login",
+            bodyObj = JSONObject().apply {
+                put("packages", JSONArray().put(PKG_HOST))
+                put("processToken", processToken)
+                put("ticket", ticket)
+            },
+            extraHeaders = sdkHeaders,
+        )
+        val lr = if (loginRes.optInt("code", -1) == 200) loginRes.optJSONObject("data") else null
+        if (lr == null) {
+            pendingQr.remove(gameKey)
+            return QrPollResult.Error("OPPO 扫码换票失败 [login]：${extractV1Err(loginRes, "无数据")}")
+        }
+        if (lr.optJSONObject("accountToken")?.optString("idToken").isNullOrBlank() ||
+            lr.optString("ssoid").isBlank()
+        ) {
+            pendingQr.remove(gameKey)
+            return QrPollResult.Error("OPPO 扫码返回字段异常")
+        }
+
+        val nick = completeWebLogin(context, gameKey, config, lr)
+        pendingQr.remove(gameKey)
+        return QrPollResult.Success(nick)
+    }
+
+    fun cancelQr(gameKey: String) {
+        pendingQr.remove(gameKey)
     }
 
     // ── Public Lifecycle: Web Login -> Authorize -> Fetch Accounts ──────

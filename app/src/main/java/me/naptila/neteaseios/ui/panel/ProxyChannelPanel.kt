@@ -11,7 +11,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -406,11 +404,13 @@ private fun ChannelDetailBar(
     val warnFg = if (dark) StatusWarningDark else StatusWarningLight
 
     var accountsExpanded by remember(channel) { mutableStateOf(false) }
+    var subAccountsExpanded by remember(channel, summary.activeAccountId) { mutableStateOf(false) }
     var pendingDeleteAccount by remember(channel) { mutableStateOf<ChannelSavedAccount?>(null) }
 
     LaunchedEffect(summary.loggedIn) {
         if (!summary.loggedIn) {
             accountsExpanded = false
+            subAccountsExpanded = false
             pendingDeleteAccount = null
         }
     }
@@ -706,38 +706,126 @@ private fun ChannelDetailBar(
                 }
             }
 
-            if ((channel == ChannelType.VIVO || channel == ChannelType.OPPO || channel == ChannelType.GUOPAN) &&
+            if ((channel == ChannelType.VIVO ||
+                    channel == ChannelType.OPPO ||
+                    channel == ChannelType.UC ||
+                    channel == ChannelType.GUOPAN) &&
                 summary.loggedIn &&
                 summary.subAccounts.size > 1
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                val subChevronRotation by animateFloatAsState(
+                    targetValue = if (subAccountsExpanded) 180f else 0f,
+                    animationSpec = tween(180),
+                    label = "subAccountChevronRotation",
+                )
+                val currentSub = summary.subAccounts.firstOrNull { it.id == summary.selectedSubId }
+                    ?: summary.subAccounts.first()
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = scheme.surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (subAccountsExpanded) accent.copy(alpha = 0.55f) else scheme.outlineVariant,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = "小号",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                    for (sub in summary.subAccounts) {
-                        val isCurrentSub = sub.id == summary.selectedSubId
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isCurrentSub) accent else scheme.surface,
-                            border = BorderStroke(1.dp, if (isCurrentSub) accent else scheme.outlineVariant),
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onSelectSubAccount(sub.id) },
+                                .fillMaxWidth()
+                                .clickable { subAccountsExpanded = !subAccountsExpanded }
+                                .padding(horizontal = 11.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = accent.copy(alpha = if (dark) 0.18f else 0.10f),
+                            ) {
+                                Text(
+                                    text = "小号",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = accent,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
                             Text(
-                                text = sub.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isCurrentSub) Color.White else scheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                text = currentSub.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
+                            Text(
+                                text = "${summary.subAccounts.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            Icon(
+                                imageVector = AppIcons.ChevronDown,
+                                contentDescription = if (subAccountsExpanded) "收起小号列表" else "展开小号列表",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .graphicsLayer { rotationZ = subChevronRotation },
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = subAccountsExpanded,
+                            enter = expandVertically(tween(180)) + fadeIn(tween(150)),
+                            exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                HorizontalDivider(
+                                    thickness = 1.dp,
+                                    color = scheme.outlineVariant.copy(alpha = 0.6f),
+                                )
+                                for (sub in summary.subAccounts) {
+                                    val isCurrentSub = sub.id == summary.selectedSubId
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                if (isCurrentSub) accent.copy(alpha = if (dark) 0.14f else 0.08f)
+                                                else Color.Transparent,
+                                            )
+                                            .clickable {
+                                                if (!isCurrentSub) {
+                                                    onSelectSubAccount(sub.id)
+                                                }
+                                                subAccountsExpanded = false
+                                            }
+                                            .padding(horizontal = 11.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        if (isCurrentSub) {
+                                            Icon(
+                                                imageVector = AppIcons.Check,
+                                                contentDescription = null,
+                                                tint = accent,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        } else {
+                                            Spacer(modifier = Modifier.size(14.dp))
+                                        }
+                                        Text(
+                                            text = sub.label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (isCurrentSub) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (isCurrentSub) accent else scheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

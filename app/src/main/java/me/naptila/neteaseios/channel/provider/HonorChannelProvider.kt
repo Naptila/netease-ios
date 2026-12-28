@@ -34,15 +34,25 @@ internal object HonorChannelProvider {
     )
 
     private data class PendingHonor(
-        val qrToken: String,
-        val qrCode: String,
-        val qrSiteId: String,
-        var cookies: MutableMap<String, String>,
+        val qrToken: String = "",
+        val qrCode: String = "",
+        val qrSiteId: String = "1",
+        var cookies: MutableMap<String, String> = LinkedHashMap(),
+        val stage: String = "qr",
+        val grantCred: JSONObject? = null,
+        val grantAt: Long = 0L,
     )
 
     private data class HonorGameSession(
         val unionToken: JSONObject,
         val displayName: String,
+    )
+
+    private data class OAuthCodeResult(
+        val code: String,
+        val error: String = "",
+        val subError: String = "",
+        val detail: String = "",
     )
 
     private val pending = ConcurrentHashMap<String, PendingHonor>()
@@ -128,38 +138,61 @@ internal object HonorChannelProvider {
         return HonorGameSession(ut, ld.optString("displayName"))
     }
 
-    private fun exchangeOAuthCode(config: ChannelConfig, cred: JSONObject, dev: JSONObject): String {
+    private fun exchangeOAuthCode(
+        config: ChannelConfig,
+        cred: JSONObject,
+        dev: JSONObject,
+        grantPermission: Boolean = false,
+    ): OAuthCodeResult {
         val st = cred.optString("serviceToken")
-        if (st.length < 20) return ""
+        if (st.length < 20) return OAuthCodeResult(code = "", detail = "empty_st")
         val pkg = config.get("package_name")
         val appId = config.get("app_id")
         val siteId = cred.optString("siteId", "1").ifBlank { "1" }
         val transformed = st.substring(0, 20) + ChannelCrypto.sha256Hex("$st:$pkg")
+        val form = linkedMapOf(
+            "grant_type" to "service_token",
+            "service_token" to transformed,
+            "scope" to "openid",
+            "device_type" to "6",
+            "package_name" to pkg,
+            "siteId" to siteId,
+            "device_id" to dev.optString("accountDeviceId"),
+            "need_code" to "true",
+            "app_version" to "",
+            "client_id" to appId,
+        )
+        if (grantPermission) {
+            form["isPermissionGranted"] = "1"
+        }
         val (resp, _) = accountPost(
             site = siteId,
             svcIdx = 2,
             path = "/oauth2/v3/silent_token",
-            body = ChannelHttp.encodeForm(
-                mapOf(
-                    "grant_type" to "service_token",
-                    "service_token" to transformed,
-                    "scope" to "openid",
-                    "device_type" to "6",
-                    "package_name" to pkg,
-                    "siteId" to siteId,
-                    "device_id" to dev.optString("accountDeviceId"),
-                    "need_code" to "true",
-                    "app_version" to "",
-                    "client_id" to appId,
-                ),
-            ),
+            body = ChannelHttp.encodeForm(form),
             contentType = "application/x-www-form-urlencoded; charset=UTF-8",
             dev = dev,
             jar = emptyMap(),
             extraQuery = mapOf("client_id" to appId),
             gameHeaders = mapOf("PKG" to pkg, "APPID" to appId, "UID" to cred.optString("userId")),
         )
-        return runCatching { JSONObject(resp.body).optString("code") }.getOrDefault("")
+        val d = runCatching { JSONObject(resp.body) }.getOrDefault(JSONObject())
+        val code = if (d.isNull("code")) "" else d.optString("code", "").trim()
+        if (code.isNotBlank()) return OAuthCodeResult(code = code)
+        val err = if (d.isNull("error")) "" else d.optString("error", "").trim()
+        val subErr = if (d.isNull("sub_error")) "" else d.optString("sub_error", "").trim()
+        val errDesc = if (d.isNull("error_description")) "" else d.optString("error_description", "").trim().take(60)
+        val parts = ArrayList<String>()
+        if (subErr.isNotBlank()) parts.add("sub=$subErr")
+        if (err.isNotBlank()) parts.add("err=$err")
+        if (errDesc.isNotBlank()) parts.add(errDesc)
+        if (parts.isEmpty()) parts.add("http=${resp.statusCode}")
+        return OAuthCodeResult(
+            code = "",
+            error = err,
+            subError = subErr,
+            detail = parts.joinToString(" "),
+        )
     }
 
     private fun aggregateLogin(config: ChannelConfig, oauthCode: String, dev: JSONObject): HonorGameSession? {
@@ -246,12 +279,18 @@ internal object HonorChannelProvider {
         return QrStartResult(
             qrText = content,
             webUrl = content,
-            tip = "请用荣耀手机扫码，或点击「本机网页登录」在浏览器完成授权",
+            tip = "请使用手机扫码登录，或点下方「网页登录」",
         )
     }
 
     fun pollQr(context: Context, gameKey: String, config: ChannelConfig): QrPollResult {
         val p = pending[gameKey] ?: return QrPollResult.Expired("请先生成二维码")
+        if (p.stage == "grant" || p.qrToken.isBlank()) {
+            return QrPollResult.NeedGrant(
+                message = "该账号尚未授权此游戏",
+                tip = "请确认未登错账号或选错渠道（如华为服）",
+            )
+        }
         val dev = ensureDevice(context, gameKey)
         val (resp, cookies) = accountPost(
             site = p.qrSiteId,
@@ -273,9 +312,9 @@ internal object HonorChannelProvider {
         val scanCode = scan.optString("code")
         if (!(rc == "0" && scanUserId.isNotBlank() && scanCode.isNotBlank())) {
             return if (rc == "103000202") {
-                QrPollResult.Scanned("已扫码，请在荣耀设备上确认...")
+                QrPollResult.Scanned("已扫码，请在手机端确认…")
             } else {
-                QrPollResult.Pending("等待荣耀账号扫码/网页确认...")
+                QrPollResult.Pending("等待扫码或网页确认…")
             }
         }
 
@@ -324,13 +363,59 @@ internal object HonorChannelProvider {
             put("nick", nick)
             put("updatedAt", System.currentTimeMillis())
         }
-        val oauthCode = exchangeOAuthCode(config, cred, dev)
-        if (oauthCode.isBlank()) {
-            return QrPollResult.Error("荣耀静默换授权码失败，请确认应用参数")
+        val oauthRes = exchangeOAuthCode(config, cred, dev)
+        if (oauthRes.code.isBlank()) {
+            if (oauthRes.error == "1301") {
+                pending[gameKey] = PendingHonor(
+                    stage = "grant",
+                    grantCred = cred,
+                    grantAt = System.currentTimeMillis(),
+                )
+                return QrPollResult.NeedGrant(
+                    message = "该账号尚未授权此游戏",
+                    tip = "请确认未登错账号或选错渠道（如华为服）",
+                )
+            }
+            pending.remove(gameKey)
+            val suffix = if (oauthRes.detail.isNotBlank()) " (${oauthRes.detail})" else ""
+            return QrPollResult.Error("荣耀获取游戏授权码失败$suffix")
         }
-        val sessionData = aggregateLogin(config, oauthCode, dev)
-            ?: return QrPollResult.Error("荣耀游戏中心登录失败")
+        val sessionData = aggregateLogin(config, oauthRes.code, dev)
+            ?: run {
+                pending.remove(gameKey)
+                return QrPollResult.Error("荣耀游戏中心登录失败")
+            }
         cred.put("unionToken", sessionData.unionToken)
+        if (sessionData.displayName.isNotBlank()) {
+            nick = sessionData.displayName
+            cred.put("nick", nick)
+        }
+        ChannelStore.saveCredJson(context, gameKey, ChannelType.HONOR, cred)
+        pending.remove(gameKey)
+        return QrPollResult.Success(nick)
+    }
+
+    fun confirmGrant(context: Context, gameKey: String, config: ChannelConfig): QrPollResult {
+        val p = pending[gameKey]
+        val cred = p?.grantCred
+        if (p == null || p.stage != "grant" || cred == null || System.currentTimeMillis() - p.grantAt > 300_000L) {
+            pending.remove(gameKey)
+            return QrPollResult.Expired("授权已过期，请重新扫码")
+        }
+        val dev = ensureDevice(context, gameKey)
+        val oauthRes = exchangeOAuthCode(config, cred, dev, grantPermission = true)
+        if (oauthRes.code.isBlank()) {
+            pending.remove(gameKey)
+            val suffix = if (oauthRes.detail.isNotBlank()) " (${oauthRes.detail})" else ""
+            return QrPollResult.Error("荣耀授权失败$suffix")
+        }
+        val sessionData = aggregateLogin(config, oauthRes.code, dev)
+            ?: run {
+                pending.remove(gameKey)
+                return QrPollResult.Error("荣耀游戏中心登录失败")
+            }
+        cred.put("unionToken", sessionData.unionToken)
+        var nick = cred.optString("nick")
         if (sessionData.displayName.isNotBlank()) {
             nick = sessionData.displayName
             cred.put("nick", nick)
@@ -360,8 +445,8 @@ internal object HonorChannelProvider {
         }
         if (refreshed == null && cred.optString("serviceToken").isNotBlank()) {
             refreshed = runCatching {
-                val code = exchangeOAuthCode(config, cred, dev)
-                if (code.isNotBlank()) aggregateLogin(config, code, dev) else null
+                val oauthRes = exchangeOAuthCode(config, cred, dev)
+                if (oauthRes.code.isNotBlank()) aggregateLogin(config, oauthRes.code, dev) else null
             }.getOrNull()
             if (refreshed != null) diag = "st_ok"
         }

@@ -6,10 +6,12 @@ import me.naptila.neteaseios.channel.ChannelConfig
 import me.naptila.neteaseios.channel.ChannelSession
 import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
-import me.naptila.neteaseios.channel.SmsAccountChoice
 import me.naptila.neteaseios.channel.SmsLoginResult
 import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
+import me.naptila.neteaseios.proxy.ProxyDebugFlags
+import me.naptila.neteaseios.proxy.ProxyLog
+import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -24,9 +26,10 @@ internal object UcChannelProvider {
             "moOQndKra4wfGwub16R/zjdqLJgDo6DisetD4diIw/1gjdSU+6nCEaiK" +
             "+5a9F/8CAwEAAQ=="
     private const val DEFAULT_HOST = "sdk.9game.cn"
+    private const val ACCOUNT_HOST = "sdk-account.9game.cn"
     private val hostMap = mapOf(
-        "unifiedAccount.sendSmsCode" to "sdk-account.9game.cn",
-        "unifiedAccount.loginBySmsCode" to "sdk-account.9game.cn",
+        "unifiedAccount.sendSmsCode" to ACCOUNT_HOST,
+        "unifiedAccount.loginBySmsCode" to ACCOUNT_HOST,
     )
 
     private fun ensureDevice(context: Context, gameKey: String): JSONObject {
@@ -134,7 +137,8 @@ internal object UcChannelProvider {
             put("d", Base64.encodeToString(ChannelCrypto.aes128CbcEncrypt(plainBytes, aesKey, aesIv), Base64.NO_WRAP))
             put("v", dev.optInt("rsaVer", INIT_RSA_VER))
         }
-        val host = hostMap[service] ?: DEFAULT_HOST
+        val host = hostMap[service]
+            ?: if (service.startsWith("unifiedAccount.")) ACCOUNT_HOST else DEFAULT_HOST
         // UC SDK API requires plain HTTP (HTTPS resets connection)
         val url = "http://$host/ng/client/$service?ver=0&df=adat&os=android"
         val resp = ChannelHttp.request(
@@ -194,6 +198,267 @@ internal object UcChannelProvider {
         return dev
     }
 
+    private fun callApiWithSessionRetry(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        service: String,
+        reqData: JSONObject,
+    ): Pair<JSONObject, JSONObject> {
+        val dev = initConfig(context, gameKey, config, force = false)
+        val first = runCatching { callApi(config, dev, service, reqData) }.getOrNull()
+        if (first?.optJSONObject("state")?.optInt("code", -1) == 1) {
+            return first to dev
+        }
+        if (dev.optString("si").isNotBlank()) {
+            dev.put("rsaVer", INIT_RSA_VER)
+            dev.put("rsaPubKeyB64", INIT_RSA_PUB_KEY_B64)
+            dev.put("si", "")
+            val reinit = initConfig(context, gameKey, config, force = true)
+            return callApi(config, reinit, service, reqData) to reinit
+        }
+        return (first ?: callApi(config, dev, service, reqData)) to dev
+    }
+
+    private fun JSONObject.optCleanString(key: String): String {
+        if (isNull(key)) return ""
+        val value = optString(key, "").trim()
+        return if (value.equals("null", ignoreCase = true)) "" else value
+    }
+
+    // ── Sub-Account Helpers ─────────────────────────────────────────────
+
+    private fun formatAidLabel(a: JSONObject?, idx: Int): String {
+        if (a == null) return "小号 ${idx + 1}"
+        val rem = a.optCleanString("accountRemark")
+        val desc = a.optCleanString("description")
+        val sub = a.optCleanString("subDescription")
+        val alias = a.optCleanString("accountAlias")
+        var rolePart = ""
+        val roleInfoRaw = a.optCleanString("accountRoleInfo")
+        if (roleInfoRaw.startsWith("{")) {
+            runCatching {
+                val ri = JSONObject(roleInfoRaw)
+                val rParts = listOf(
+                    ri.optCleanString("zoneName"),
+                    ri.optCleanString("roleName"),
+                    ri.optCleanString("roleLevel").takeIf { it.isNotEmpty() }?.let { "Lv.$it" }.orEmpty(),
+                ).filter { it.isNotEmpty() }
+                if (rParts.isNotEmpty()) rolePart = rParts.joinToString(" ")
+            }
+        }
+        val parts = ArrayList<String>()
+        for (p in listOf(rem, desc, sub, rolePart, alias)) {
+            if (p.isNotEmpty() && p !in parts) parts.add(p)
+        }
+        if (parts.isEmpty()) {
+            return a.optCleanString("accountId").ifBlank { "小号 ${idx + 1}" }
+        }
+        return parts.take(2).joinToString(" · ")
+    }
+
+    private fun normalizeAidList(rawList: List<JSONObject>): JSONArray {
+        val out = JSONArray()
+        val seen = HashSet<String>()
+        for (a in rawList) {
+            val id = a.optCleanString("accountId")
+            if (id.isEmpty() || !seen.add(id)) continue
+            out.put(
+                JSONObject()
+                    .put("subOpenId", id)
+                    .put("nickName", formatAidLabel(a, out.length())),
+            )
+        }
+        return out
+    }
+
+    private fun jsonArrayToObjects(arr: JSONArray?): MutableList<JSONObject> {
+        val out = ArrayList<JSONObject>()
+        if (arr == null) return out
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let { out.add(it) }
+        }
+        return out
+    }
+
+    private fun findSubLabel(subAccounts: JSONArray?, accountId: String): String {
+        if (subAccounts == null || accountId.isBlank()) return ""
+        for (i in 0 until subAccounts.length()) {
+            val item = subAccounts.optJSONObject(i) ?: continue
+            if (item.optCleanString("subOpenId") == accountId) {
+                return item.optCleanString("nickName")
+            }
+        }
+        return ""
+    }
+
+    private fun fetchAllSubAccounts(
+        config: ChannelConfig,
+        dev: JSONObject,
+        serviceTicket: String,
+        initialList: JSONArray? = null,
+        initialTotal: Int = 0,
+    ): JSONArray {
+        val st = serviceTicket.trim()
+        val allRaw = jsonArrayToObjects(initialList)
+        var total = initialTotal
+        if (st.isEmpty() || st.equals("null", ignoreCase = true)) return normalizeAidList(allRaw)
+
+        if (allRaw.isEmpty()) {
+            runCatching {
+                val r1 = callApi(
+                    config,
+                    dev,
+                    "unifiedAccount.loginAccountSwitch",
+                    JSONObject().put("serviceTicket", st),
+                )
+                val stCode = r1.optJSONObject("state")?.optInt("code", -1) ?: -1
+                val stMsg = r1.optJSONObject("state")?.optCleanString("msg").orEmpty()
+                if (stCode == 1) {
+                    val d = r1.optJSONObject("data")
+                    if (d != null) {
+                        val list = jsonArrayToObjects(d.optJSONArray("accountList"))
+                        allRaw.addAll(list)
+                        total = d.optInt("totalCount", allRaw.size)
+                        if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                            ProxyLog.add("[DBG][UC] loginAccountSwitch ok: list=${list.size}, total=$total, dataKeys=${d.keys().asSequence().toList()}")
+                        }
+                    }
+                } else if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                    ProxyLog.add("[DBG][UC] loginAccountSwitch fail: code=$stCode, msg=$stMsg, rawCode=${r1.optInt("code", -1)}")
+                }
+            }.onFailure { err ->
+                if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                    ProxyLog.add("[DBG][UC] loginAccountSwitch ex: ${err.javaClass.simpleName}: ${err.message}")
+                }
+            }
+        }
+        if (allRaw.size <= 1) {
+            runCatching {
+                val rp1 = callApi(
+                    config,
+                    dev,
+                    "unifiedAccount.pageQueryGameAccount",
+                    JSONObject()
+                        .put("serviceTicket", st)
+                        .put("page", 1)
+                        .put("size", 10),
+                )
+                val stCode = rp1.optJSONObject("state")?.optInt("code", -1) ?: -1
+                val stMsg = rp1.optJSONObject("state")?.optCleanString("msg").orEmpty()
+                if (stCode == 1) {
+                    val d = rp1.optJSONObject("data")
+                    if (d != null) {
+                        val list = jsonArrayToObjects(d.optJSONArray("accountList"))
+                        allRaw.addAll(list)
+                        val tc = d.optInt("totalCount", 0)
+                        if (tc > total) total = tc
+                        if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                            ProxyLog.add("[DBG][UC] pageQuery(1) ok: list=${list.size}, total=$tc, dataKeys=${d.keys().asSequence().toList()}")
+                        }
+                    }
+                } else if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                    ProxyLog.add("[DBG][UC] pageQuery(1) fail: code=$stCode, msg=$stMsg, rawCode=${rp1.optInt("code", -1)}")
+                }
+            }.onFailure { err ->
+                if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                    ProxyLog.add("[DBG][UC] pageQuery(1) ex: ${err.javaClass.simpleName}: ${err.message}")
+                }
+            }
+        }
+        var page = 2
+        while (page <= 5 && ((total > allRaw.size) || (total == 0 && allRaw.size >= (page - 1) * 10))) {
+            val rp = runCatching {
+                callApi(
+                    config,
+                    dev,
+                    "unifiedAccount.pageQueryGameAccount",
+                    JSONObject()
+                        .put("serviceTicket", st)
+                        .put("page", page)
+                        .put("size", 10),
+                )
+            }.getOrNull()
+            if (rp?.optJSONObject("state")?.optInt("code", -1) != 1) break
+            val d = rp.optJSONObject("data") ?: break
+            val more = jsonArrayToObjects(d.optJSONArray("accountList"))
+            val tc = d.optInt("totalCount", 0)
+            if (tc > 0) total = tc
+            if (more.isEmpty()) break
+            allRaw.addAll(more)
+            if (more.size < 10) break
+            page++
+        }
+        return normalizeAidList(allRaw)
+    }
+
+    private fun buildLoginByServiceTicketReq(
+        serviceTicket: String,
+        accountId: String,
+        refreshToken: String,
+    ): JSONObject = JSONObject().apply {
+        put("clusterCode", "")
+        put("serviceTicket", serviceTicket)
+        put("accountId", accountId)
+        put("silent", false)
+        if (refreshToken.isNotBlank()) put("refreshToken", refreshToken)
+    }
+
+    fun switchSubAccount(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        targetAccountId: String,
+    ): Result<String> = runCatching {
+        val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.UC)
+            ?: error("当前未登录九游账号")
+        val sub = targetAccountId.trim()
+        require(sub.isNotEmpty()) { "目标小号无效" }
+        val savedSt = cred.optCleanString("serviceTicket")
+        require(savedSt.isNotEmpty()) { "当前账号缺少长效票据，请重新短信登录一次以启用免短信切小号" }
+
+        val req = buildLoginByServiceTicketReq(savedSt, sub, cred.optCleanString("refreshToken"))
+        val (res, _) = callApiWithSessionRetry(
+            context = context,
+            gameKey = gameKey,
+            config = config,
+            service = "unifiedAccount.loginByServiceTicket",
+            reqData = req,
+        )
+        val st = res.optJSONObject("state")
+        val d = res.optJSONObject("data") ?: JSONObject()
+        val newSid = d.optCleanString("sid")
+        if (st?.optInt("code", -1) != 1 || newSid.isEmpty()) {
+            error(st?.optCleanString("msg").orEmpty().ifBlank { "切小号失败 (code=${st?.optInt("code", -1)})" })
+        }
+
+        val now = System.currentTimeMillis() / 1000L
+        val aid = d.optCleanString("accountId").ifBlank { d.optCleanString("ucid") }.ifBlank { sub }
+        val subAccounts = cred.optJSONArray("subAccounts")
+        val subLabel = findSubLabel(subAccounts, aid)
+            .ifBlank { findSubLabel(subAccounts, sub) }
+            .ifBlank {
+                d.optJSONObject("accountInfo")?.let { formatAidLabel(it, 0) }.orEmpty()
+            }
+            .ifBlank { aid }
+        val baseNick = cred.optCleanString("mobile")
+            .ifBlank { d.optCleanString("mobile") }
+            .ifBlank { cred.optCleanString("passportKey") }
+        val nick = if (baseNick.isNotEmpty() && baseNick != subLabel) "$baseNick-$subLabel" else subLabel
+
+        cred.put("sid", newSid)
+        cred.put("accountId", aid)
+        d.optCleanString("refreshToken").takeIf { it.isNotBlank() }?.let { cred.put("refreshToken", it) }
+        d.optCleanString("serviceTicket").takeIf { it.isNotBlank() }?.let { cred.put("serviceTicket", it) }
+        cred.put("sidExpireTime", now + d.optLong("timeout", 86400L))
+        cred.put("nick", nick)
+        cred.put("updatedAt", System.currentTimeMillis())
+        ChannelStore.saveCredJson(context, gameKey, ChannelType.UC, cred)
+        nick
+    }
+
+    // ── SMS Login ───────────────────────────────────────────────────────
+
     fun sendSms(
         context: Context,
         gameKey: String,
@@ -204,22 +469,17 @@ internal object UcChannelProvider {
         val m = mobile.trim()
         val cc = countryCode.trim().ifBlank { "86" }
         require(m.isNotEmpty()) { "请输入手机号" }
-        val dev = initConfig(context, gameKey, config, force = false)
         val reqData = JSONObject().put("mobile", m).put("countryCode", cc)
-        val res = callApi(config, dev, "unifiedAccount.sendSmsCode", reqData)
+        val (res, _) = callApiWithSessionRetry(
+            context = context,
+            gameKey = gameKey,
+            config = config,
+            service = "unifiedAccount.sendSmsCode",
+            reqData = reqData,
+        )
         val st = res.optJSONObject("state")
         if (st?.optInt("code", -1) == 1) return@runCatching
-        if (dev.optString("si").isNotBlank()) {
-            dev.put("rsaVer", INIT_RSA_VER)
-            dev.put("rsaPubKeyB64", INIT_RSA_PUB_KEY_B64)
-            dev.put("si", "")
-            val reinit = initConfig(context, gameKey, config, force = true)
-            val retry = callApi(config, reinit, "unifiedAccount.sendSmsCode", reqData)
-            val st2 = retry.optJSONObject("state")
-            if (st2?.optInt("code", -1) == 1) return@runCatching
-            error(st2?.optString("msg").orEmpty().ifBlank { "发送失败 (code=${st2?.optInt("code", -1)})" })
-        }
-        error(st?.optString("msg").orEmpty().ifBlank { "发送失败 (code=${st?.optInt("code", -1)})" })
+        error(st?.optCleanString("msg").orEmpty().ifBlank { "发送失败 (code=${st?.optInt("code", -1)})" })
     }
 
     fun loginBySms(
@@ -247,51 +507,110 @@ internal object UcChannelProvider {
             if (!serviceTicket.isNullOrBlank()) put("serviceTicket", serviceTicket)
             if (!accountId.isNullOrBlank()) put("accountId", accountId)
         }
-        val res = callApi(config, dev, "unifiedAccount.loginBySmsCode", reqData)
-        val st = res.optJSONObject("state")
-        val sc = st?.optInt("code", -1) ?: -1
+        var res = callApi(config, dev, "unifiedAccount.loginBySmsCode", reqData)
+        var st = res.optJSONObject("state")
+        var sc = st?.optInt("code", -1) ?: -1
+        var preSubs = JSONArray()
+        var st214 = ""
+        var mob214 = m
+
         if (sc == 214) {
-            val d = res.optJSONObject("data") ?: JSONObject()
-            val rawList = d.optJSONArray("accountList")
-            val accounts = ArrayList<SmsAccountChoice>()
-            if (rawList != null) {
-                for (i in 0 until rawList.length()) {
-                    val a = rawList.optJSONObject(i) ?: continue
-                    val aid = a.optString("accountId")
-                    if (aid.isBlank()) continue
-                    val desc = a.optString("description").trim()
-                    val rem = a.optString("accountRemark").trim()
-                    val label = when {
-                        desc.isNotEmpty() && rem.isNotEmpty() -> "$desc ($rem)"
-                        desc.isNotEmpty() -> desc
-                        rem.isNotEmpty() -> rem
-                        else -> "账号 ${i + 1}"
+            val d214 = res.optJSONObject("data") ?: JSONObject()
+            st214 = d214.optCleanString("serviceTicket")
+            mob214 = d214.optCleanString("mobile").ifBlank { m }
+            if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                val initLen = d214.optJSONArray("accountList")?.length() ?: -1
+                ProxyLog.add("[DBG][UC] loginBySmsCode -> 214: hasSt=${st214.isNotBlank()}, initList=$initLen, total=${d214.optInt("totalCount", -1)}, keys=${d214.keys().asSequence().toList()}")
+            }
+            preSubs = fetchAllSubAccounts(
+                config = config,
+                dev = dev,
+                serviceTicket = st214,
+                initialList = d214.optJSONArray("accountList"),
+                initialTotal = d214.optInt("totalCount", 0),
+            )
+            if (preSubs.length() == 0) {
+                return SmsLoginResult.Error("未获取到可用的九游小号列表")
+            }
+            val prevCred = ChannelStore.loadCredJsonForAccount(context, gameKey, ChannelType.UC, mob214)
+                ?: ChannelStore.loadCredJsonForAccount(context, gameKey, ChannelType.UC, m)
+            val prevAid = prevCred?.optCleanString("accountId").orEmpty()
+            var targetAid = preSubs.optJSONObject(0)?.optCleanString("subOpenId").orEmpty()
+            if (prevAid.isNotBlank()) {
+                for (i in 0 until preSubs.length()) {
+                    val candidate = preSubs.optJSONObject(i)?.optCleanString("subOpenId").orEmpty()
+                    if (candidate == prevAid) {
+                        targetAid = candidate
+                        break
                     }
-                    accounts.add(SmsAccountChoice(aid, label))
                 }
             }
-            return SmsLoginResult.NeedSelectAccount(
-                mobile = d.optString("mobile").ifBlank { m },
-                sessionToken = d.optString("serviceTicket"),
-                accounts = accounts,
+            res = callApi(
+                config,
+                dev,
+                "unifiedAccount.loginBySmsCode",
+                JSONObject().apply {
+                    put("mobile", m)
+                    put("countryCode", cc)
+                    put("smsCode", code)
+                    put("loginType", 1)
+                    put("serviceTicket", st214)
+                    put("accountId", targetAid)
+                },
             )
+            st = res.optJSONObject("state")
+            sc = st?.optInt("code", -1) ?: -1
         }
+
         if (sc == 1) {
             val d = res.optJSONObject("data") ?: JSONObject()
-            val sid = d.optString("sid").trim()
-            val aid = d.optString("accountId").ifBlank { d.optString("ucid") }.trim()
+            val sid = d.optCleanString("sid")
+            val aid = d.optCleanString("accountId").ifBlank { d.optCleanString("ucid") }
             if (sid.isBlank() || aid.isBlank()) {
                 return SmsLoginResult.Error("九游未返回有效 sid 或 accountId")
             }
             val timeout = d.optLong("timeout", 86400L)
-            val nick = d.optString("nickName")
-                .ifBlank { d.optString("userName") }
-                .ifBlank { d.optString("mobile") }
+            val savedSt = d.optCleanString("serviceTicket").ifBlank { st214 }
+            val mob = d.optCleanString("mobile").ifBlank { mob214 }.ifBlank { m }
+            val passportKey = mob.ifBlank { d.optCleanString("localId") }.ifBlank { aid }
+
+            if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                ProxyLog.add("[DBG][UC] loginBySmsCode -> 1: hasSt=${savedSt.isNotBlank()}, stFrom214=${st214.isNotBlank()}, preSubs=${preSubs.length()}, dataKeys=${d.keys().asSequence().toList()}")
+            }
+            var subAccounts = if (savedSt.isNotBlank()) {
+                fetchAllSubAccounts(config, dev, savedSt)
+            } else {
+                JSONArray()
+            }
+            if (preSubs.length() > subAccounts.length()) {
+                subAccounts = preSubs
+            }
+            if (subAccounts.length() == 0) {
+                val acctInfo = d.optJSONObject("accountInfo")
+                if (acctInfo != null && acctInfo.optCleanString("accountId").isNotBlank()) {
+                    subAccounts = normalizeAidList(listOf(acctInfo))
+                }
+            }
+            if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                ProxyLog.add("[DBG][UC] loginBySms final subAccounts=${subAccounts.length()}, gameId=${config.getInt("uc_game_id", 0)}")
+            }
+
+            val subLabel = findSubLabel(subAccounts, aid)
+                .ifBlank { d.optJSONObject("accountInfo")?.let { formatAidLabel(it, 0) }.orEmpty() }
+            val baseNick = mob
+                .ifBlank { d.optCleanString("nickName") }
+                .ifBlank { d.optCleanString("userName") }
                 .ifBlank { aid }
+            val nick = if (subLabel.isNotEmpty() && subLabel != baseNick) "$baseNick-$subLabel" else baseNick
+
             val cred = JSONObject().apply {
                 put("sid", sid)
                 put("accountId", aid)
-                put("refreshToken", d.optString("refreshToken"))
+                put("passportKey", passportKey)
+                put("mobile", mob)
+                put("refreshToken", d.optCleanString("refreshToken"))
+                put("serviceTicket", savedSt)
+                put("subAccounts", subAccounts)
                 put("sidExpireTime", System.currentTimeMillis() / 1000L + timeout)
                 put("nick", nick)
                 put("updatedAt", System.currentTimeMillis())
@@ -299,35 +618,12 @@ internal object UcChannelProvider {
             ChannelStore.saveCredJson(context, gameKey, ChannelType.UC, cred)
             return SmsLoginResult.Success(nick)
         }
-        SmsLoginResult.Error(st?.optString("msg").orEmpty().ifBlank { "登录失败 (code=$sc)" })
+        SmsLoginResult.Error(st?.optCleanString("msg").orEmpty().ifBlank { "登录失败 (code=$sc)" })
     }.getOrElse { err ->
         SmsLoginResult.Error(err.message ?: "请求异常")
     }
 
-    private fun refreshLoginWithRetry(
-        context: Context,
-        gameKey: String,
-        config: ChannelConfig,
-        sid: String,
-        refreshToken: String,
-    ): JSONObject {
-        val reqData = JSONObject().put("sid", sid).put("refreshToken", refreshToken)
-        val dev = initConfig(context, gameKey, config, force = false)
-        val first = runCatching { callApi(config, dev, "ucid.user.refreshLogin", reqData) }.getOrNull()
-        val firstState = first?.optJSONObject("state")
-        if (firstState?.optInt("code", -1) == 1) {
-            return first
-        }
-        // Retry once after re-initializing RSA key & si (handles expired device session `si`)
-        if (dev.optString("si").isNotBlank()) {
-            dev.put("rsaVer", INIT_RSA_VER)
-            dev.put("rsaPubKeyB64", INIT_RSA_PUB_KEY_B64)
-            dev.put("si", "")
-            val reinit = initConfig(context, gameKey, config, force = true)
-            return callApi(config, reinit, "ucid.user.refreshLogin", reqData)
-        }
-        return first ?: callApi(config, dev, "ucid.user.refreshLogin", reqData)
-    }
+    // ── Session Preparation & Dual-Tier Renewal ─────────────────────────
 
     fun prepareSession(
         context: Context,
@@ -336,44 +632,114 @@ internal object UcChannelProvider {
         forceRefresh: Boolean = false,
     ): ChannelSession? {
         val cred = ChannelStore.loadCredJson(context, gameKey, ChannelType.UC) ?: return null
-        var sid = cred.optString("sid")
-        var aid = cred.optString("accountId")
-        val refreshToken = cred.optString("refreshToken")
-        if (sid.isBlank() && refreshToken.isBlank()) return null
+        var sid = cred.optCleanString("sid")
+        var aid = cred.optCleanString("accountId")
+        var refreshToken = cred.optCleanString("refreshToken")
+        var serviceTicket = cred.optCleanString("serviceTicket")
+        if (sid.isBlank() && refreshToken.isBlank() && serviceTicket.isBlank()) return null
 
         val now = System.currentTimeMillis() / 1000L
         val expireTime = cred.optLong("sidExpireTime", 0L)
         val isExpiredLocally = expireTime > 0L && now >= expireTime
         val needRefresh = forceRefresh || sid.isBlank() || aid.isBlank() || (expireTime > 0L && now >= expireTime - 300L)
         var diag = "cached"
-        if (needRefresh && refreshToken.isNotBlank() && sid.isNotBlank()) {
-            val res = runCatching {
-                refreshLoginWithRetry(context, gameKey, config, sid, refreshToken)
-            }.getOrNull()
-            if (res != null) {
-                val st = res.optJSONObject("state")
-                val d = res.optJSONObject("data")
-                if (st?.optInt("code", -1) == 1 && d != null && d.optString("sid").isNotBlank()) {
-                    sid = d.optString("sid")
-                    d.optString("accountId").ifBlank { d.optString("ucid") }.takeIf { it.isNotBlank() }?.let { aid = it }
-                    d.optString("refreshToken").takeIf { it.isNotBlank() }?.let { cred.put("refreshToken", it) }
-                    cred.put("sid", sid)
-                    cred.put("accountId", aid)
-                    cred.put("sidExpireTime", now + d.optLong("timeout", 86400L))
-                    cred.put("updatedAt", System.currentTimeMillis())
-                    ChannelStore.saveCredJson(context, gameKey, ChannelType.UC, cred)
-                    diag = "rt_ok"
-                } else if (forceRefresh || isExpiredLocally) {
-                    return null
+        var refreshed = false
+        var activeDev: JSONObject? = null
+
+        if (needRefresh) {
+            if (refreshToken.isNotBlank() && sid.isNotBlank()) {
+                val outcome = runCatching {
+                    callApiWithSessionRetry(
+                        context = context,
+                        gameKey = gameKey,
+                        config = config,
+                        service = "ucid.user.refreshLogin",
+                        reqData = JSONObject().put("sid", sid).put("refreshToken", refreshToken),
+                    )
+                }.getOrNull()
+                if (outcome != null) {
+                    val (res, devUsed) = outcome
+                    activeDev = devUsed
+                    val st = res.optJSONObject("state")
+                    val d = res.optJSONObject("data")
+                    if (st?.optInt("code", -1) == 1 && d != null && d.optCleanString("sid").isNotBlank()) {
+                        sid = d.optCleanString("sid")
+                        d.optCleanString("accountId").ifBlank { d.optCleanString("ucid") }.takeIf { it.isNotBlank() }?.let { aid = it }
+                        d.optCleanString("refreshToken").takeIf { it.isNotBlank() }?.let { refreshToken = it }
+                        d.optCleanString("serviceTicket").takeIf { it.isNotBlank() }?.let { serviceTicket = it }
+                        cred.put("sid", sid)
+                        cred.put("accountId", aid)
+                        cred.put("refreshToken", refreshToken)
+                        if (serviceTicket.isNotBlank()) cred.put("serviceTicket", serviceTicket)
+                        cred.put("sidExpireTime", now + d.optLong("timeout", 86400L))
+                        cred.put("updatedAt", System.currentTimeMillis())
+                        refreshed = true
+                        diag = "rt_ok"
+                    }
                 }
-            } else if (forceRefresh) {
+            }
+            if (!refreshed && serviceTicket.isNotBlank() && aid.isNotBlank()) {
+                val outcome = runCatching {
+                    callApiWithSessionRetry(
+                        context = context,
+                        gameKey = gameKey,
+                        config = config,
+                        service = "unifiedAccount.loginByServiceTicket",
+                        reqData = buildLoginByServiceTicketReq(serviceTicket, aid, refreshToken),
+                    )
+                }.getOrNull()
+                if (outcome != null) {
+                    val (res, devUsed) = outcome
+                    activeDev = devUsed
+                    val st = res.optJSONObject("state")
+                    val d = res.optJSONObject("data")
+                    if (st?.optInt("code", -1) == 1 && d != null && d.optCleanString("sid").isNotBlank()) {
+                        sid = d.optCleanString("sid")
+                        d.optCleanString("accountId").ifBlank { d.optCleanString("ucid") }.takeIf { it.isNotBlank() }?.let { aid = it }
+                        d.optCleanString("refreshToken").takeIf { it.isNotBlank() }?.let { refreshToken = it }
+                        d.optCleanString("serviceTicket").takeIf { it.isNotBlank() }?.let { serviceTicket = it }
+                        cred.put("sid", sid)
+                        cred.put("accountId", aid)
+                        cred.put("refreshToken", refreshToken)
+                        if (serviceTicket.isNotBlank()) cred.put("serviceTicket", serviceTicket)
+                        cred.put("sidExpireTime", now + d.optLong("timeout", 86400L))
+                        cred.put("updatedAt", System.currentTimeMillis())
+                        refreshed = true
+                        diag = "st_ok"
+                    }
+                }
+            }
+            if (refreshed && forceRefresh) {
+                if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                    ProxyLog.add("[DBG][UC] prepareSession(forceRefresh): diag=$diag, hasSt=${serviceTicket.isNotBlank()}, gameId=${config.getInt("uc_game_id", 0)}")
+                }
+                if (serviceTicket.isNotBlank()) {
+                    runCatching {
+                        val dev = activeDev ?: initConfig(context, gameKey, config, force = false)
+                        val subs = fetchAllSubAccounts(config, dev, serviceTicket)
+                        if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                            ProxyLog.add("[DBG][UC] prepareSession(forceRefresh) fetched subs=${subs.length()}")
+                        }
+                        if (subs.length() > 0) {
+                            cred.put("subAccounts", subs)
+                            val subLabel = findSubLabel(subs, aid)
+                            val baseNick = cred.optCleanString("mobile").ifBlank { cred.optCleanString("passportKey") }
+                            if (subLabel.isNotBlank()) {
+                                cred.put("nick", if (baseNick.isNotBlank() && baseNick != subLabel) "$baseNick-$subLabel" else subLabel)
+                            }
+                        }
+                    }
+                }
+            }
+            if (refreshed) {
+                ChannelStore.saveCredJson(context, gameKey, ChannelType.UC, cred)
+            } else if (forceRefresh || isExpiredLocally) {
                 return null
             }
-        } else if (forceRefresh) {
-            return null
         }
+
         if (sid.isBlank() || aid.isBlank()) return null
-        val dev = ensureDevice(context, gameKey)
+        val dev = activeDev ?: ensureDevice(context, gameKey)
         return ChannelSession(
             channel = ChannelType.UC,
             loginChannel = ChannelType.UC.loginChannel,
@@ -381,12 +747,9 @@ internal object UcChannelProvider {
             sdkVersion = config.sdkVersion,
             uid = aid,
             session = sid,
-            udid = dev.optString("csid"),
-            nick = cred.optString("nick").ifBlank { aid },
-            extraSauth = mapOf(
-                "get_access_token" to "1",
-                "realname" to ChannelSession.REALNAME_ADULT_JSON,
-            ),
+            udid = dev.optCleanString("utdid").ifBlank { dev.optCleanString("androidId") },
+            nick = cred.optCleanString("nick").ifBlank { aid },
+            extraSauth = mapOf("realname" to ChannelSession.REALNAME_ADULT_JSON),
             diag = diag,
         )
     }

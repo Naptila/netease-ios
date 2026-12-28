@@ -46,6 +46,15 @@ internal object ChannelCrypto {
         )
     }
 
+    fun hmacSha1Base64(key: String, data: String): String {
+        val mac = Mac.getInstance("HmacSHA1")
+        mac.init(SecretKeySpec(key.toByteArray(StandardCharsets.UTF_8), "HmacSHA1"))
+        return Base64.encodeToString(
+            mac.doFinal(data.toByteArray(StandardCharsets.UTF_8)),
+            Base64.NO_WRAP,
+        )
+    }
+
     // ── Symmetric Ciphers (AES-128-CBC & XXTEA) ─────────────────────────
 
     fun generateAes128Key(): ByteArray {
@@ -84,6 +93,12 @@ internal object ChannelCrypto {
         val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"))
         return cipher.doFinal(cipherBytes)
+    }
+
+    fun aes128CtrCrypt(input: ByteArray, key: ByteArray, iv: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance("AES/CTR/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+        return cipher.doFinal(input)
     }
 
     fun xxteaEncrypt(data: ByteArray, key: ByteArray): ByteArray {
@@ -151,6 +166,14 @@ internal object ChannelCrypto {
         val der = Base64.decode(spkiBase64, Base64.DEFAULT)
         val pubKey = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(der))
         val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding")
+        cipher.init(Cipher.ENCRYPT_MODE, pubKey)
+        return cipher.doFinal(data)
+    }
+
+    fun rsaOaepSha1Encrypt(data: ByteArray, spkiBase64: String): ByteArray {
+        val der = Base64.decode(spkiBase64, Base64.DEFAULT)
+        val pubKey = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(der))
+        val cipher = Cipher.getInstance("RSA/ECB/OAEPWithSHA-1AndMGF1Padding")
         cipher.init(Cipher.ENCRYPT_MODE, pubKey)
         return cipher.doFinal(data)
     }

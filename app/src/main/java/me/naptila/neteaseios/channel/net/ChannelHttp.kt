@@ -254,13 +254,15 @@ internal object ChannelHttp {
     }
 
     fun parseXmlTag(xml: String, tag: String): String {
-        val startTag = "<$tag>"
-        val endTag = "</$tag>"
-        val s = xml.indexOf(startTag)
-        if (s < 0) return ""
-        val e = xml.indexOf(endTag, s + startTag.length)
-        if (e < 0) return ""
-        return xml.substring(s + startTag.length, e).trim()
+        val pattern = Regex("<${Regex.escape(tag)}(?:\\s[^>]*)?>([\\s\\S]*?)</${Regex.escape(tag)}>", RegexOption.IGNORE_CASE)
+        val match = pattern.find(xml) ?: return ""
+        return match.groupValues[1]
+            .trim()
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&")
     }
 
     fun escapeXml(input: String): String =
