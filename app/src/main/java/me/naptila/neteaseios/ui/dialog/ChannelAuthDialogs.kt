@@ -1,7 +1,10 @@
 package me.naptila.neteaseios.ui.dialog
 
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -80,7 +83,9 @@ import me.naptila.neteaseios.channel.SmsCaptchaChallenge
 import me.naptila.neteaseios.channel.SmsLoginResult
 import me.naptila.neteaseios.channel.SmsSendResult
 import me.naptila.neteaseios.channel.net.QrBitmapGenerator
+import me.naptila.neteaseios.channel.provider.MyAppQqChannelProvider
 import me.naptila.neteaseios.channel.provider.OppoChannelProvider
+import me.naptila.neteaseios.channel.provider.QQChannelProvider
 import me.naptila.neteaseios.channel.provider.VivoChannelProvider
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.round
@@ -125,6 +130,8 @@ internal fun QrChannelLoginDialog(
     var loading by remember { mutableStateOf(true) }
     var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var webUrl by remember { mutableStateOf<String?>(null) }
+    var appAuthUrl by remember { mutableStateOf<String?>(null) }
+    var appAuthLabel by remember { mutableStateOf<String?>(null) }
     var tipText by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf("正在获取二维码…") }
     var terminalError by remember { mutableStateOf(false) }
@@ -147,6 +154,8 @@ internal fun QrChannelLoginDialog(
         granting = false
         qrBitmap = null
         webUrl = null
+        appAuthUrl = null
+        appAuthLabel = null
         statusText = "正在获取二维码…"
 
         val startResult = withContext(Dispatchers.IO) {
@@ -158,6 +167,8 @@ internal fun QrChannelLoginDialog(
             webUrl = when (channel) {
                 ChannelType.VIVO -> VivoChannelProvider.LOGIN_URL
                 ChannelType.OPPO -> OppoChannelProvider.LOGIN_URL
+                ChannelType.IOS_QQ -> QQChannelProvider.buildLoginUrl(config)
+                ChannelType.MYAPP_QQ -> MyAppQqChannelProvider.buildLoginUrl(config)
                 else -> null
             }
             statusText = err.message ?: "二维码获取失败"
@@ -174,11 +185,21 @@ internal fun QrChannelLoginDialog(
         }
         qrBitmap = bmp
         webUrl = qr.webUrl
+        appAuthUrl = qr.appAuthUrl
+        appAuthLabel = qr.appAuthLabel
         tipText = qr.tip
         loading = false
         statusText = if (bmp != null) "等待扫码确认…" else "二维码渲染失败，可尝试刷新"
 
-        val pollIntervalMs = if (channel == ChannelType.MYAPP) 1200L else 1800L
+        val pollIntervalMs = if (
+            channel == ChannelType.MYAPP ||
+            channel == ChannelType.MYAPP_QQ ||
+            channel == ChannelType.IOS_QQ
+        ) {
+            1200L
+        } else {
+            1800L
+        }
         while (isActive) {
             delay(pollIntervalMs)
             val poll = withContext(Dispatchers.IO) {
@@ -332,20 +353,59 @@ internal fun QrChannelLoginDialog(
                         Text(if (granting) "授权中…" else "确认授权并登录")
                     }
                 } else {
-                    val sameDeviceUrl = webUrl
-                    if (!sameDeviceUrl.isNullOrBlank()) {
-                        val isStandaloneWebFallback = channel == ChannelType.VIVO || channel == ChannelType.OPPO
+                    val launchAppUrl = appAuthUrl
+                    if (!launchAppUrl.isNullOrBlank()) {
                         Button(
                             onClick = {
-                                if (!isStandaloneWebFallback) {
-                                    handedOffToWeb = true
+                                val launched = runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(launchAppUrl)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        },
+                                    )
+                                }.isSuccess
+                                if (launched) {
+                                    statusText = "已拉起 QQ，请在 QQ 内确认登录后切回本页…"
+                                } else {
+                                    statusText = "未检测到手机 QQ，请扫码或点下方「网页登录」"
+                                    Toast.makeText(context, "未检测到手机 QQ", Toast.LENGTH_SHORT).show()
                                 }
-                                onOpenSameDeviceWeb(sameDeviceUrl)
                             },
                             shape = RoundedCornerShape(13.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("网页登录")
+                            Text(appAuthLabel?.ifBlank { null } ?: "拉起 App 一键授权")
+                        }
+                    }
+
+                    val sameDeviceUrl = webUrl
+                    if (!sameDeviceUrl.isNullOrBlank()) {
+                        val isStandaloneWebFallback = channel == ChannelType.VIVO ||
+                            channel == ChannelType.OPPO ||
+                            channel == ChannelType.IOS_QQ ||
+                            channel == ChannelType.MYAPP_QQ
+                        val onClickWeb: () -> Unit = {
+                            if (!isStandaloneWebFallback) {
+                                handedOffToWeb = true
+                            }
+                            onOpenSameDeviceWeb(sameDeviceUrl)
+                        }
+                        if (!launchAppUrl.isNullOrBlank()) {
+                            FilledTonalButton(
+                                onClick = onClickWeb,
+                                shape = RoundedCornerShape(13.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("网页登录")
+                            }
+                        } else {
+                            Button(
+                                onClick = onClickWeb,
+                                shape = RoundedCornerShape(13.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("网页登录")
+                            }
                         }
                     }
                 }

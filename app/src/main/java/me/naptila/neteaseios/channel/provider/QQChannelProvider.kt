@@ -6,6 +6,8 @@ import me.naptila.neteaseios.channel.ChannelConfig
 import me.naptila.neteaseios.channel.ChannelSession
 import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.QrPollResult
+import me.naptila.neteaseios.channel.QrStartResult
 import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import me.naptila.neteaseios.proxy.ProxyLog
@@ -36,6 +38,45 @@ internal object QQChannelProvider {
         return "https://openmobile.qq.com/oauth2.0/m_authorize" +
             "?client_id=${ChannelHttp.quoteStrict(qqAppId)}&scope=all" +
             "&redirect_uri=auth://tauth.qq.com/&style=qr&response_type=token"
+    }
+
+    private fun qrSessionKey(gameKey: String): String = "ios_qq:$gameKey"
+
+    fun startQr(gameKey: String, config: ChannelConfig): QrStartResult =
+        QqPtQrAuthHelper.startQr(
+            sessionKey = qrSessionKey(gameKey),
+            clientId = config.get("qq_app_id"),
+            responseType = "token",
+            webFallbackUrl = buildLoginUrl(config),
+        )
+
+    fun pollQr(context: Context, gameKey: String, config: ChannelConfig): QrPollResult =
+        when (val outcome = QqPtQrAuthHelper.pollQr(qrSessionKey(gameKey))) {
+            QqPtQrAuthHelper.PollOutcome.Pending -> QrPollResult.Pending("等待 QQ 授权确认…")
+            QqPtQrAuthHelper.PollOutcome.Scanned -> QrPollResult.Scanned("已扫码，请在 QQ 内确认登录…")
+            is QqPtQrAuthHelper.PollOutcome.Expired -> QrPollResult.Expired(outcome.message)
+            is QqPtQrAuthHelper.PollOutcome.Error -> QrPollResult.Error(outcome.message)
+            is QqPtQrAuthHelper.PollOutcome.Authorized -> {
+                when (val oauth = outcome.oauth) {
+                    is QqPtQrAuthHelper.OAuthFlowResult.Implicit -> {
+                        val nick = completeOAuthToken(
+                            context = context,
+                            gameKey = gameKey,
+                            config = config,
+                            accessToken = oauth.accessToken,
+                            openidHint = oauth.openid,
+                        )
+                        QrPollResult.Success(nick.ifBlank { outcome.callbackNick })
+                    }
+                    is QqPtQrAuthHelper.OAuthFlowResult.Code -> {
+                        QrPollResult.Error("QQ 返回了非预期授权码模式，请改用网页登录")
+                    }
+                }
+            }
+        }
+
+    fun cancelQr(gameKey: String) {
+        QqPtQrAuthHelper.cancelQr(qrSessionKey(gameKey))
     }
 
     private fun ensureDevice(

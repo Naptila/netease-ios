@@ -129,22 +129,26 @@ internal object ChannelSessionManager {
     }
 
     fun startQr(context: Context, gameKey: String, config: ChannelConfig): QrStartResult = when (config.channel) {
+        ChannelType.IOS_QQ -> QQChannelProvider.startQr(gameKey, config)
         ChannelType.BILIBILI -> BilibiliChannelProvider.startQr(gameKey, config)
         ChannelType.HUAWEI -> HuaweiChannelProvider.startQr(context, gameKey)
         ChannelType.HONOR -> HonorChannelProvider.startQr(context, gameKey)
         ChannelType.VIVO -> VivoChannelProvider.startQr(gameKey, config)
         ChannelType.OPPO -> OppoChannelProvider.startQr(gameKey, config)
         ChannelType.MYAPP -> MyAppWeChatChannelProvider.startQr(gameKey, config)
+        ChannelType.MYAPP_QQ -> MyAppQqChannelProvider.startQr(gameKey, config)
         else -> error("渠道 ${config.channel.displayName} 不支持二维码登录")
     }
 
     fun pollQr(context: Context, gameKey: String, config: ChannelConfig): QrPollResult = when (config.channel) {
+        ChannelType.IOS_QQ -> QQChannelProvider.pollQr(context, gameKey, config)
         ChannelType.BILIBILI -> BilibiliChannelProvider.pollQr(context, gameKey, config)
         ChannelType.HUAWEI -> HuaweiChannelProvider.pollQr(context, gameKey)
         ChannelType.HONOR -> HonorChannelProvider.pollQr(context, gameKey, config)
         ChannelType.VIVO -> VivoChannelProvider.pollQr(context, gameKey, config)
         ChannelType.OPPO -> OppoChannelProvider.pollQr(context, gameKey, config)
         ChannelType.MYAPP -> MyAppWeChatChannelProvider.pollQr(context, gameKey, config)
+        ChannelType.MYAPP_QQ -> MyAppQqChannelProvider.pollQr(context, gameKey, config)
         else -> QrPollResult.Error("渠道 ${config.channel.displayName} 不支持二维码轮询")
     }
 
@@ -155,12 +159,14 @@ internal object ChannelSessionManager {
 
     fun cancelQr(gameKey: String, channel: ChannelType) {
         when (channel) {
+            ChannelType.IOS_QQ -> QQChannelProvider.cancelQr(gameKey)
             ChannelType.BILIBILI -> BilibiliChannelProvider.cancelQr(gameKey)
             ChannelType.HUAWEI -> HuaweiChannelProvider.cancelQr(gameKey)
             ChannelType.HONOR -> HonorChannelProvider.cancelQr(gameKey)
             ChannelType.VIVO -> VivoChannelProvider.cancelQr(gameKey)
             ChannelType.OPPO -> OppoChannelProvider.cancelQr(gameKey)
             ChannelType.MYAPP -> MyAppWeChatChannelProvider.cancelQr(gameKey)
+            ChannelType.MYAPP_QQ -> MyAppQqChannelProvider.cancelQr(gameKey)
             else -> Unit
         }
     }

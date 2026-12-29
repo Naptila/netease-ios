@@ -31,8 +31,8 @@ internal enum class ChannelType(
         loginChannel = "netease",
         displayName = "iOS QQ",
         shortName = "iOS QQ",
-        description = "内置网页使用 iOS QQ 授权，游戏内扫码一步直进 iOS 官服，支持多账号切换",
-        authKind = ChannelAuthKind.WEBVIEW,
+        description = "支持扫码、拉起 QQ 一键授权或网页登录，直进 iOS 官服，支持多账号切换",
+        authKind = ChannelAuthKind.QR_WEB,
     ),
     M4399(
         id = "4399com",
@@ -95,8 +95,8 @@ internal enum class ChannelType(
         loginChannel = "myapp",
         displayName = "应用宝（QQ）",
         shortName = "QQ",
-        description = "内置网页完成 QQ 授权登录应用宝渠道",
-        authKind = ChannelAuthKind.WEBVIEW,
+        description = "支持扫码、拉起 QQ 一键授权或网页登录应用宝渠道",
+        authKind = ChannelAuthKind.QR_WEB,
     ),
     UC(
         id = "uc_platform",
@@ -455,6 +455,8 @@ internal data class QrStartResult(
     val qrText: String? = null,
     val qrImageBase64: String? = null,
     val webUrl: String? = null,
+    val appAuthUrl: String? = null,
+    val appAuthLabel: String? = null,
     val tip: String,
 )
 

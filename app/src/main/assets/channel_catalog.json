@@ -1,10 +1,10 @@
 {
-  "version": "2.2.3",
+  "version": "2.2.4",
   "min_app_version": "2.1.0",
   "config_version": 13,
-  "updated_at": "2026-12-28",
-  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.2.3.apk",
-  "changelog": "- 新增「VIVO」与「OPPO」渠道扫码登录，弹窗底部保留「网页登录」入口，同时增强 VIVO 登录回调拉取与切换小号的重试稳定性\n- 新增「九游」游戏小号分页拉取与面板一键免短信切小号，支持长效票据双层自动续期，并在点击刷新按钮时同步最新小号列表\n- 优化 VIVO / OPPO / 九游 / 果盘小号切换栏为默认收起的可展开列表，完整展示带备注与角色名的长小号名称\n- 新增荣耀渠道服首次授权确认（「确认授权并登录」），修复华为 / 荣耀 XML 实体转义解析问题，并优化华为与荣耀扫码提示文案（不再限定手机机型）",
+  "updated_at": "2026-12-30",
+  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.2.4.apk",
+  "changelog": "- 新增「iOS QQ」与「应用宝（QQ）」渠道本机「QQ 一键授权」（单手机即可直接拉起手机 QQ 确认登录并自动返回），同时保留二维码扫码与「网页登录」兜底入口\n- 补充 Android 17（如 OriginOS 7 等）系统应用分身使用说明：由于 Android 17 限制了主空间与分身空间之间的本地回环通信，如需在分身游戏中使用本工具，请同时为本工具开启应用分身并在分身版中启动分身游戏",
   "games": {
     "ba2": {
       "package": "com.netease.ms",
