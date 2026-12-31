@@ -1,18 +1,21 @@
 package me.naptila.neteaseios.channel.provider
 
 import android.content.Context
+import android.net.Uri
 import android.util.Base64
 import me.naptila.neteaseios.channel.ChannelConfig
 import me.naptila.neteaseios.channel.ChannelSession
 import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
 import me.naptila.neteaseios.channel.SmsLoginResult
+import me.naptila.neteaseios.channel.SmsSendResult
 import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import me.naptila.neteaseios.proxy.ProxyDebugFlags
 import me.naptila.neteaseios.proxy.ProxyLog
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
@@ -27,6 +30,10 @@ internal object UcChannelProvider {
             "+5a9F/8CAwEAAQ=="
     private const val DEFAULT_HOST = "sdk.9game.cn"
     private const val ACCOUNT_HOST = "sdk-account.9game.cn"
+    private const val RECHECK_CALLBACK_URL = "http://mikasa.ackerman/login/onRecheckSuccess"
+    private val RECHECK_CALLBACK_REGEX =
+        Regex("^https?://mikasa\\.ackerman/login/onRecheckSuccess(?:[?#].*)?$", RegexOption.IGNORE_CASE)
+    private val REDIRECT_URI_PARAM_REGEX = Regex("([?&])redirect_uri=[^&#]*", RegexOption.IGNORE_CASE)
     private val hostMap = mapOf(
         "unifiedAccount.sendSmsCode" to ACCOUNT_HOST,
         "unifiedAccount.loginBySmsCode" to ACCOUNT_HOST,
@@ -457,6 +464,45 @@ internal object UcChannelProvider {
         nick
     }
 
+    // ── Security Recheck Helpers ────────────────────────────────────────
+
+    private fun isRecheckCode(code: Int): Boolean = code == 112 || code == 113 || code == 213
+
+    private fun appendRecheckRedirectUri(rawUrl: String): String {
+        val u = rawUrl.trim()
+        if (u.isEmpty()) return ""
+        val enc = URLEncoder.encode(RECHECK_CALLBACK_URL, "UTF-8")
+        if (REDIRECT_URI_PARAM_REGEX.containsMatchIn(u)) {
+            return REDIRECT_URI_PARAM_REGEX.replace(u, "$1redirect_uri=$enc")
+        }
+        val hashIdx = u.indexOf('#')
+        val base = if (hashIdx >= 0) u.substring(0, hashIdx) else u
+        val hash = if (hashIdx >= 0) u.substring(hashIdx) else ""
+        val sep = if (base.contains('?')) "&" else "?"
+        return "$base${sep}redirect_uri=$enc$hash"
+    }
+
+    private fun extractRecheckUrl(res: JSONObject): String {
+        val d = res.optJSONObject("data") ?: return ""
+        val rawUrl = d.optCleanString("authUrl").ifBlank { d.optCleanString("auth_url") }
+        return if (rawUrl.isNotBlank()) appendRecheckRedirectUri(rawUrl) else ""
+    }
+
+    fun isRecheckCallbackUrl(url: String?): Boolean {
+        val u = url?.trim().orEmpty()
+        return u.isNotEmpty() && RECHECK_CALLBACK_REGEX.matches(u)
+    }
+
+    fun extractRecheckAuthCode(callbackUrl: String): String {
+        val normalized = callbackUrl.replace('#', '?')
+        val uri = runCatching { Uri.parse(normalized) }.getOrNull() ?: return ""
+        for (key in listOf("auth_code", "authCode", "token", "st", "code")) {
+            val v = uri.getQueryParameter(key)?.trim().orEmpty()
+            if (v.isNotBlank()) return v
+        }
+        return ""
+    }
+
     // ── SMS Login ───────────────────────────────────────────────────────
 
     fun sendSms(
@@ -465,21 +511,61 @@ internal object UcChannelProvider {
         config: ChannelConfig,
         mobile: String,
         countryCode: String = "86",
-    ): Result<Unit> = runCatching {
+        authCode: String? = null,
+    ): SmsSendResult = runCatching {
         val m = mobile.trim()
         val cc = countryCode.trim().ifBlank { "86" }
-        require(m.isNotEmpty()) { "请输入手机号" }
-        val reqData = JSONObject().put("mobile", m).put("countryCode", cc)
-        val (res, _) = callApiWithSessionRetry(
-            context = context,
-            gameKey = gameKey,
-            config = config,
-            service = "unifiedAccount.sendSmsCode",
-            reqData = reqData,
-        )
-        val st = res.optJSONObject("state")
-        if (st?.optInt("code", -1) == 1) return@runCatching
-        error(st?.optCleanString("msg").orEmpty().ifBlank { "发送失败 (code=${st?.optInt("code", -1)})" })
+        val ac = authCode?.trim().orEmpty()
+        if (m.isEmpty()) return SmsSendResult.Error("请输入手机号")
+
+        val dev = initConfig(context, gameKey, config, force = false)
+        val reqData = JSONObject().apply {
+            put("mobile", m)
+            put("countryCode", cc)
+            if (ac.isNotEmpty()) put("authCode", ac)
+        }
+        val first = callApi(config, dev, "unifiedAccount.sendSmsCode", reqData)
+        val st1 = first.optJSONObject("state")
+        val sc1 = st1?.optInt("code", -1) ?: -1
+        if (sc1 == 1) return SmsSendResult.Sent()
+        if (isRecheckCode(sc1)) {
+            val authUrl = extractRecheckUrl(first)
+            if (authUrl.isNotBlank()) {
+                ProxyLog.add("[UC] 触发二次安全验证 (send_sms, code=$sc1)")
+                return SmsSendResult.NeedRecheck(
+                    authUrl = authUrl,
+                    message = st1?.optCleanString("msg").orEmpty().ifBlank { "触发九游二次安全验证" },
+                )
+            }
+            return SmsSendResult.Error("触发九游安全风控(code=$sc1)，未返回验证地址，请稍后重试")
+        }
+
+        if (dev.optString("si").isNotBlank() && ac.isEmpty()) {
+            dev.put("rsaVer", INIT_RSA_VER)
+            dev.put("rsaPubKeyB64", INIT_RSA_PUB_KEY_B64)
+            dev.put("si", "")
+            val reinit = initConfig(context, gameKey, config, force = true)
+            val retry = callApi(config, reinit, "unifiedAccount.sendSmsCode", reqData)
+            val st2 = retry.optJSONObject("state")
+            val sc2 = st2?.optInt("code", -1) ?: -1
+            if (sc2 == 1) return SmsSendResult.Sent()
+            if (isRecheckCode(sc2)) {
+                val authUrl = extractRecheckUrl(retry)
+                if (authUrl.isNotBlank()) {
+                    ProxyLog.add("[UC] 触发二次安全验证 (send_sms, code=$sc2)")
+                    return SmsSendResult.NeedRecheck(
+                        authUrl = authUrl,
+                        message = st2?.optCleanString("msg").orEmpty().ifBlank { "触发九游二次安全验证" },
+                    )
+                }
+                return SmsSendResult.Error("触发九游安全风控(code=$sc2)，未返回验证地址，请稍后重试")
+            }
+            return SmsSendResult.Error(st2?.optCleanString("msg").orEmpty().ifBlank { "发送失败 (code=$sc2)" })
+        }
+
+        SmsSendResult.Error(st1?.optCleanString("msg").orEmpty().ifBlank { "发送失败 (code=$sc1)" })
+    }.getOrElse { err ->
+        SmsSendResult.Error(err.message ?: "发送失败")
     }
 
     fun loginBySms(
@@ -491,10 +577,12 @@ internal object UcChannelProvider {
         countryCode: String = "86",
         serviceTicket: String? = null,
         accountId: String? = null,
+        authCode: String? = null,
     ): SmsLoginResult = runCatching {
         val m = mobile.trim()
         val code = smsCode.trim()
         val cc = countryCode.trim().ifBlank { "86" }
+        val ac = authCode?.trim().orEmpty()
         if (m.isEmpty() || code.isEmpty()) {
             return SmsLoginResult.Error("请输入手机号和验证码")
         }
@@ -504,6 +592,7 @@ internal object UcChannelProvider {
             put("countryCode", cc)
             put("smsCode", code)
             put("loginType", 1)
+            if (ac.isNotEmpty()) put("authCode", ac)
             if (!serviceTicket.isNullOrBlank()) put("serviceTicket", serviceTicket)
             if (!accountId.isNullOrBlank()) put("accountId", accountId)
         }
@@ -617,6 +706,17 @@ internal object UcChannelProvider {
             }
             ChannelStore.saveCredJson(context, gameKey, ChannelType.UC, cred)
             return SmsLoginResult.Success(nick)
+        }
+        if (isRecheckCode(sc)) {
+            val authUrl = extractRecheckUrl(res)
+            if (authUrl.isNotBlank()) {
+                ProxyLog.add("[UC] 触发二次安全验证 (login, code=$sc)")
+                return SmsLoginResult.NeedRecheck(
+                    authUrl = authUrl,
+                    message = st?.optCleanString("msg").orEmpty().ifBlank { "触发九游二次安全验证" },
+                )
+            }
+            return SmsLoginResult.Error("触发九游安全风控(code=$sc)，未返回验证地址，请稍后重试")
         }
         SmsLoginResult.Error(st?.optCleanString("msg").orEmpty().ifBlank { "登录失败 (code=$sc)" })
     }.getOrElse { err ->
@@ -742,8 +842,8 @@ internal object UcChannelProvider {
         val dev = activeDev ?: ensureDevice(context, gameKey)
         return ChannelSession(
             channel = ChannelType.UC,
-            loginChannel = ChannelType.UC.loginChannel,
-            appChannel = ChannelType.UC.loginChannel,
+            loginChannel = config.get("login_channel", ChannelType.UC.loginChannel),
+            appChannel = config.get("app_channel", ChannelType.UC.loginChannel),
             sdkVersion = config.sdkVersion,
             uid = aid,
             session = sid,

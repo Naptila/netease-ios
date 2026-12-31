@@ -5,6 +5,8 @@ import me.naptila.neteaseios.bridge.BridgeProtocol
 import me.naptila.neteaseios.bridge.GameSpec
 import me.naptila.neteaseios.bridge.MpayBridgeSession
 import me.naptila.neteaseios.bridge.SeedStorage
+import me.naptila.neteaseios.channel.ChannelStore
+import me.naptila.neteaseios.channel.GameChannelCatalog
 import me.naptila.neteaseios.proxy.ProxyTargetMode
 import me.naptila.neteaseios.ui.BridgeEngineTab
 import me.naptila.neteaseios.ui.BridgeUiState
@@ -105,7 +107,9 @@ internal object MainPreferences {
         val rememberAccount = SeedStorage.isRememberAccountEnabled(context, pkg)
         val safAuthorized = SeedStorage.hasValidDirectoryGrant(context, pkg)
 
-        val savedProxyMode = ProxyTargetMode.fromId(p.getString("proxy_mode_$pkg", null))
+        val gameKey = GameChannelCatalog.resolveGameIdForPackage(context, pkg, detectedGid ?: currentState.effectiveGameId)
+        val savedQrAccounts = ChannelStore.listSavedQrAccounts(context, gameKey)
+        val savedProxyMode = ProxyTargetMode.fromId(p.getString("proxy_mode_$pkg", null), savedQrAccounts)
         val savedDeepLink = p.getString("proxy_deeplink_$pkg", "").orEmpty()
 
         var message = currentState.statusMessage
@@ -161,6 +165,7 @@ internal object MainPreferences {
             safAuthorized = safAuthorized,
             proxyMode = savedProxyMode,
             deepLinkOverride = savedDeepLink,
+            savedQrAccounts = savedQrAccounts,
             statusMessage = message,
             statusTone = tone,
         )

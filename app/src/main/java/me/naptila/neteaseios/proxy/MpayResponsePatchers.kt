@@ -18,13 +18,17 @@ internal object MpayResponsePatchers {
     private const val DEFAULT_IOS_MPAY_CV = "i5.19.2"
     private val UA_CV_REGEX = Regex("NeteaseMobileGame/([aAiIcC]?\\d+(?:\\.\\d+)*)")
 
-    fun buildArmedCreateLoginJson(channel: ChannelType): String {
-        val uuid = "bridge_${channel.id}_${UUID.randomUUID().toString().replace("-", "").take(14)}"
+    fun buildArmedCreateLoginJson(channel: ChannelType): String =
+        buildArmedCreateLoginJson(idTag = channel.id, displayLabel = channel.displayName)
+
+    fun buildArmedCreateLoginJson(idTag: String, displayLabel: String): String {
+        val safeTag = idTag.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24).ifBlank { "qr" }
+        val uuid = "bridge_${safeTag}_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         return JSONObject().apply {
             put("uuid", uuid)
             put("qrcode_icon_url", "")
             put("query_interval", 1)
-            put("scanner_guide_text", "正在自动注入 ${channel.displayName}，无需扫码...")
+            put("scanner_guide_text", "正在自动注入 $displayLabel，无需扫码...")
         }.toString()
     }
 
@@ -32,9 +36,21 @@ internal object MpayResponsePatchers {
         channel: ChannelType,
         effectiveLoginChannel: String,
         requestedUuid: String?,
+    ): Pair<String, Int> = buildArmedQueryJson(
+        idTag = channel.id,
+        effectiveLoginChannel = effectiveLoginChannel,
+        srcClientType = if (channel.isOfficialIosChannel) 2 else 1,
+        requestedUuid = requestedUuid,
+    )
+
+    fun buildArmedQueryJson(
+        idTag: String,
+        effectiveLoginChannel: String,
+        srcClientType: Int,
+        requestedUuid: String?,
     ): Pair<String, Int> {
-        val uuid = requestedUuid.orEmpty().ifBlank { "bridge_${channel.id}" }
-        val srcClientType = if (channel.isOfficialIosChannel) 2 else 1
+        val safeTag = idTag.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24).ifBlank { "qr" }
+        val uuid = requestedUuid.orEmpty().ifBlank { "bridge_$safeTag" }
         val qrcode = JSONObject().apply {
             put("status", 2)
             put("uuid", uuid)
@@ -52,15 +68,12 @@ internal object MpayResponsePatchers {
         return json to srcClientType
     }
 
-    fun buildOfficialIosExchangeUserJson(session: ChannelSession, persistAccount: Boolean): String {
+    fun buildOfficialIosExchangeUserJson(
+        session: ChannelSession,
+        persistAccount: Boolean,
+        omitPcExtInfo: Boolean = false,
+    ): String {
         val loginType = if (session.channel == ChannelType.IOS_QQ) 10 else 22
-        val pcExt = JSONObject().apply {
-            put("src_client_type", 2)
-            put("is_remember", false)
-            if (persistAccount) {
-                put("is_from_ticket_login", true)
-            }
-        }
         val user = JSONObject().apply {
             put("id", session.uid)
             put("token", session.session)
@@ -76,7 +89,18 @@ internal object MpayResponsePatchers {
             put("mobile_bind_status", session.extraSauth["mobile_bind_status"]?.toIntOrNull() ?: 0)
             put("related_login_status", session.extraSauth["related_login_status"]?.toIntOrNull() ?: 0)
             put("force_realname", 0)
-            put("pc_ext_info", pcExt)
+            if (!omitPcExtInfo) {
+                put(
+                    "pc_ext_info",
+                    JSONObject().apply {
+                        put("src_client_type", 2)
+                        put("is_remember", false)
+                        if (persistAccount) {
+                            put("is_from_ticket_login", true)
+                        }
+                    },
+                )
+            }
         }
         return JSONObject().put("user", user).toString()
     }
@@ -127,7 +151,8 @@ internal object MpayResponsePatchers {
 
     fun patchConfig(
         origBytes: ByteArray,
-        legacyMuMuIosFallback: Boolean,
+        legacyMpayAdPlatform: Boolean,
+        legacyForceIosPlatform: Boolean,
     ): ByteArray = runCatching {
         val root = JSONObject(String(origBytes, StandardCharsets.UTF_8))
         val cfg = root.optJSONObject("game")?.optJSONObject("config")
@@ -154,11 +179,14 @@ internal object MpayResponsePatchers {
                 patchQrObj(created)
                 modules.put("login.qrcode", created)
             }
-            // Legacy MPay (< 5.10, e.g. 5.6.0 in yysbwp) discards pc_ext_info.src_client_type when
-            // login_channel == "netease" and needs MuMu force_use_platform via ad_platform_list.
+            // Legacy MPay (< 5.10, e.g. 5.0.1 in harrypotter, 5.6.0 in yysbwp):
+            // 1) Does not support login.qrcode.allow_mobile and hard-gates type=17 QR login behind
+            //    ad_platform_list containing ro.build.id (ai.a()), so all modes need ad_platform_list.
+            // 2) Discards pc_ext_info.src_client_type when login_channel == "netease" and relies on
+            //    modules.login.force_use_platform = 2 for iOS (reset to -1 for non-iOS modes).
             // Do NOT inject ad_platform_list on modern MPay (>= 5.10), otherwise MPay treats the phone
             // as an emulator (K.a() == true) and disables carrier one-click login (QuickLogin).
-            if (legacyMuMuIosFallback) {
+            if (legacyMpayAdPlatform) {
                 val adPlatformList = cfg.optJSONObject("ad_platform_list")
                     ?: JSONObject().also { cfg.put("ad_platform_list", it) }
                 val buildId = Build.ID.orEmpty().trim()
@@ -173,12 +201,15 @@ internal object MpayResponsePatchers {
 
                 val loginModule = modules.optJSONObject("login")
                     ?: JSONObject().also { modules.put("login", it) }
-                loginModule.put("force_use_platform", 2)
+                loginModule.put("force_use_platform", if (legacyForceIosPlatform) 2 else -1)
             }
         }
         ProxyLog.add(
-            if (legacyMuMuIosFallback) "<< 常驻扫码已启用 (/config, 含旧版 iOS 平台兼容)"
-            else "<< 常驻扫码已启用 (/config)",
+            when {
+                legacyForceIosPlatform -> "<< 常驻扫码已启用 (/config, 含旧版 iOS 平台兼容)"
+                legacyMpayAdPlatform -> "<< 常驻扫码已启用 (/config, 含旧版扫码入口兼容)"
+                else -> "<< 常驻扫码已启用 (/config)"
+            },
         )
         root.toString().toByteArray(StandardCharsets.UTF_8)
     }.getOrElse { err ->
@@ -299,6 +330,8 @@ internal object MpayResponsePatchers {
         srcClientType: Int,
         tag: String,
         persistAccount: Boolean,
+        skipOfficialPcExtInfo: Boolean = false,
+        onThirdPartyQrExchange: ((JSONObject) -> Unit)? = null,
     ): ByteArray = runCatching {
         val text = String(origBytes, StandardCharsets.UTF_8).trim()
         if (!text.startsWith("{")) {
@@ -334,16 +367,37 @@ internal object MpayResponsePatchers {
         }
         // Only rewrite official NetEase logins; for real 3rd-party channel QR scans, backfill
         // Android MPay fields omitted by upstream exchange_token (e.g. login_type, realname_status,
-        // nickname, src_device_id) without overwriting any existing channel credentials.
+        // nickname, src_device_id) without overwriting any existing channel credentials, and
+        // optionally cache the complete user payload (including 72h JWT SAUTH_JSON) for replay.
         if (loginCh.isNotBlank() && loginCh != "netease" && loginCh != "external_netease") {
-            if (path.endsWith("/api/users/login/qrcode/exchange_token") &&
-                backfillThirdPartyQrUser(user, existingPcExt, loginType)
-            ) {
-                ProxyLog.add("<< [扫码兼容] 已补齐第三方扫码字段: ch=$loginCh")
-                return root.toString().toByteArray(StandardCharsets.UTF_8)
+            if (path.endsWith("/api/users/login/qrcode/exchange_token")) {
+                val patched = backfillThirdPartyQrUser(user, existingPcExt, root.optJSONObject("ext_info"), loginType)
+                if (persistAccount && onThirdPartyQrExchange != null) {
+                    runCatching { onThirdPartyQrExchange(user) }
+                }
+                if (patched) {
+                    ProxyLog.add("<< [扫码兼容] 已补齐第三方扫码字段: ch=$loginCh")
+                    return root.toString().toByteArray(StandardCharsets.UTF_8)
+                }
             }
             if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
                 ProxyLog.add("[DBG] $path 跳过: 非官服 login_channel=$loginCh (type=$loginType, pc_ext=$existingPcExtSummary)")
+            }
+            return origBytes
+        }
+        // Legacy MPay (< 5.10, e.g. 5.0.1 / 5.6.0) discards pc_ext_info.src_client_type for
+        // official "netease" logins and does not recognize is_from_ticket_login, so injecting
+        // pc_ext_info with is_remember=false causes LoginStore cleanup to wipe the saved token
+        // and convert the account into type=17 ("扫码登录"). Platform switching on < 5.10 relies
+        // on /config ad_platform_list + force_use_platform instead.
+        if (skipOfficialPcExtInfo) {
+            if (persistAccount && existingPcExt != null) {
+                user.remove("pc_ext_info")
+                ProxyLog.add("<< [$tag] 已移除 $path 旧版临时标记 (留号)")
+                return root.toString().toByteArray(StandardCharsets.UTF_8)
+            }
+            if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
+                ProxyLog.add("[DBG] $path 跳过官服 pc_ext_info 注入 (旧版 MPay 走 /config 切端)")
             }
             return origBytes
         }
@@ -374,6 +428,7 @@ internal object MpayResponsePatchers {
     private fun backfillThirdPartyQrUser(
         user: JSONObject,
         pcExt: JSONObject?,
+        topExt: JSONObject?,
         loginType: Int,
     ): Boolean {
         var patched = false
@@ -426,6 +481,13 @@ internal object MpayResponsePatchers {
             if (pcExt.optString("src_device_id").isBlank() && srcUdid.isNotBlank()) {
                 pcExt.put("src_device_id", srcUdid)
                 patched = true
+            }
+            if (pcExt.optString("extra_unisdk_data").isBlank()) {
+                val topExtra = topExt?.optString("extra_unisdk_data").orEmpty()
+                if (topExtra.isNotBlank()) {
+                    pcExt.put("extra_unisdk_data", topExtra)
+                    patched = true
+                }
             }
         }
         return patched

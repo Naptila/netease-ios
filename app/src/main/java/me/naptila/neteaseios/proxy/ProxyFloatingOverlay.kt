@@ -25,7 +25,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import me.naptila.neteaseios.channel.BrandVisuals
 import me.naptila.neteaseios.channel.ChannelSavedAccount
+import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.SavedQrChannelAccount
 import kotlin.math.abs
 
 /**
@@ -54,6 +56,8 @@ internal class ProxyFloatingOverlay(
     private var iosChipView: TextView? = null
     private var channelSectionView: LinearLayout? = null
     private var channelGridView: LinearLayout? = null
+    private var savedQrSectionView: LinearLayout? = null
+    private var savedQrListView: LinearLayout? = null
     private var accountSectionView: LinearLayout? = null
     private var accountHeaderLabelView: TextView? = null
     private var accountChevronView: TextView? = null
@@ -65,6 +69,7 @@ internal class ProxyFloatingOverlay(
     private var accountsExpanded: Boolean = false
     private var currentMode: ProxyTargetMode = ProxyTargetMode.OfficialAndroid
     private var loggedInChannels: List<ChannelType> = emptyList()
+    private var cachedQrAccounts: List<SavedQrChannelAccount> = emptyList()
     private var activeChannelAccounts: List<ChannelSavedAccount> = emptyList()
     private var activeAccountId: String = ""
     private var snappedRight: Boolean = true
@@ -75,6 +80,7 @@ internal class ProxyFloatingOverlay(
         channels: List<ChannelType> = loggedInChannels,
         channelAccounts: List<ChannelSavedAccount> = activeChannelAccounts,
         selectedAccountId: String = activeAccountId,
+        savedQrAccounts: List<SavedQrChannelAccount> = cachedQrAccounts,
     ) {
         runOnMain {
             if (mode != currentMode) {
@@ -82,6 +88,7 @@ internal class ProxyFloatingOverlay(
             }
             currentMode = mode
             loggedInChannels = channels
+            cachedQrAccounts = savedQrAccounts
             activeChannelAccounts = channelAccounts
             activeAccountId = selectedAccountId
             if (!Settings.canDrawOverlays(context)) {
@@ -245,6 +252,8 @@ internal class ProxyFloatingOverlay(
         iosChipView = null
         channelSectionView = null
         channelGridView = null
+        savedQrSectionView = null
+        savedQrListView = null
         accountSectionView = null
         accountHeaderLabelView = null
         accountChevronView = null
@@ -274,6 +283,7 @@ internal class ProxyFloatingOverlay(
             ProxyTargetMode.OfficialAndroid -> "安卓"
             ProxyTargetMode.OfficialIos -> "iOS"
             is ProxyTargetMode.Channel -> mode.channelType.shortName
+            is ProxyTargetMode.SavedQr -> ChannelStore.qrChannelDisplayName(mode.loginChannel)
         }
         applyModeIcon(pillIconView, currentMode)
         applyModeIcon(panelIconView, currentMode)
@@ -285,6 +295,7 @@ internal class ProxyFloatingOverlay(
         styleModeChip(androidChipView, selected = isAndroid)
         styleModeChip(iosChipView, selected = isIos)
         rebuildChannelChipsInternal()
+        rebuildSavedQrChipsInternal()
         rebuildAccountSelectorInternal()
     }
 
@@ -348,6 +359,47 @@ internal class ProxyFloatingOverlay(
                 }
             }
             grid.addView(row)
+        }
+    }
+
+    private fun rebuildSavedQrChipsInternal() {
+        val section = savedQrSectionView ?: return
+        val list = savedQrListView ?: return
+        list.removeAllViews()
+        if (cachedQrAccounts.isEmpty()) {
+            section.visibility = View.GONE
+            return
+        }
+        section.visibility = View.VISIBLE
+        val activeQrId = (currentMode as? ProxyTargetMode.SavedQr)?.recordId
+        cachedQrAccounts.take(4).forEachIndexed { idx, acct ->
+            val isSelected = acct.id == activeQrId
+            val chip = TextView(context).apply {
+                text = if (isSelected) "✓ ${acct.displayLabel}" else acct.displayLabel
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = if (isSelected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(9), dp(6), dp(9), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (idx > 0) topMargin = dp(4)
+                }
+                setOnClickListener {
+                    onSwitchMode(
+                        ProxyTargetMode.SavedQr(
+                            recordId = acct.id,
+                            loginChannel = acct.loginChannel,
+                            label = acct.displayLabel,
+                        ),
+                    )
+                    setExpandedInternal(false)
+                }
+            }
+            styleModeChip(chip, selected = isSelected)
+            list.addView(chip)
         }
     }
 
@@ -617,6 +669,41 @@ internal class ProxyFloatingOverlay(
         channelSectionView = channelSection
         channelGridView = channelGrid
         panel.addView(channelSection)
+
+        // Saved 3rd-party QR scan cache quick-switch section (shown only when >= 1 cached QR exists)
+        val savedQrSection = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(8)
+            }
+        }
+        val savedQrHeader = TextView(context).apply {
+            text = "扫码缓存"
+            setTextColor(COLOR_MUTED_TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(5)
+            }
+        }
+        val savedQrList = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        savedQrSection.addView(savedQrHeader)
+        savedQrSection.addView(savedQrList)
+        savedQrSectionView = savedQrSection
+        savedQrListView = savedQrList
+        panel.addView(savedQrSection)
 
         // Expandable channel multi-account selector (shown only when active channel has >= 2 accounts)
         val accountSection = LinearLayout(context).apply {

@@ -2,11 +2,48 @@ package me.naptila.neteaseios.channel
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import java.nio.charset.StandardCharsets
 
 internal object ChannelStore {
     private const val PREFS_NAME = "netease_channel_creds"
+    private const val MAX_SAVED_QR_ACCOUNTS = 10
+
+    private val QR_CHANNEL_NAME_MAP = mapOf(
+        "nearme_vivo" to "VIVO",
+        "oppo" to "OPPO",
+        "huawei" to "华为",
+        "honor_sdk" to "荣耀",
+        "harmony" to "鸿蒙",
+        "xiaomi_app" to "小米",
+        "bilibili_sdk" to "B站",
+        "uc_platform" to "九游",
+        "4399com" to "4399",
+        "myapp" to "应用宝",
+        "kuaishou_new" to "快手",
+        "233leyuan" to "233乐园",
+        "360_assistant" to "360",
+        "flyme" to "魅族",
+        "lenovo_open" to "联想",
+        "baidu" to "百度",
+        "coolpad_sdk" to "酷派",
+        "gionee" to "金立",
+        "nubia" to "努比亚",
+        "nubia_2" to "努比亚",
+        "blackshark_sdk" to "黑鲨",
+        "douyin" to "抖音",
+        "toutiao_sdk" to "头条",
+        "sogou" to "搜狗",
+        "guopan" to "果盘",
+        "appchina" to "应用汇",
+        "dangle" to "当乐",
+        "52tt" to "TT语音",
+        "taptap" to "TapTap",
+        "hykb" to "好游快爆",
+        "iaround" to "一号玩家",
+    )
 
     private data class StoredAccount(
         val id: String,
@@ -38,13 +75,32 @@ internal object ChannelStore {
     private fun configKey(packageName: String, channel: ChannelType): String =
         "cfg_${packageName}_${channel.id}"
 
+    private fun qrCacheKey(gameKey: String): String =
+        "qr_cache_$gameKey"
+
+    private fun hasNonEmptyJsonStringValue(obj: JSONObject?): Boolean {
+        if (obj == null) return false
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            if (obj.optString(keys.next()).isNotBlank()) return true
+        }
+        return false
+    }
+
     private fun isCredLoggedIn(channel: ChannelType, cred: JSONObject): Boolean = when (channel) {
         ChannelType.M4399 -> cred.optString("uid").isNotBlank() && cred.optString("state").isNotBlank()
         ChannelType.BILIBILI -> cred.optString("uid").isNotBlank() && cred.optString("accessKey").isNotBlank()
         ChannelType.HUAWEI -> cred.optString("serviceToken").isNotBlank()
         ChannelType.HONOR -> cred.optString("serviceToken").isNotBlank() || cred.optJSONObject("unionToken") != null
         ChannelType.VIVO -> cred.optString("subOpenId").isNotBlank() && cred.optJSONObject("cookies") != null
-        ChannelType.OPPO -> cred.optJSONObject("loginResp")?.optJSONObject("accountToken")?.optString("idToken")?.isNotBlank() == true
+        ChannelType.OPPO -> {
+            val lr = cred.optJSONObject("loginResp")
+            lr != null && (
+                lr.optJSONObject("accountToken")?.optString("idToken")?.isNotBlank() == true ||
+                    hasNonEmptyJsonStringValue(lr.optJSONObject("secondaryTokenMap")) ||
+                    hasNonEmptyJsonStringValue(cred.optJSONObject("secondaryTokenMap"))
+                )
+        }
         ChannelType.MYAPP -> cred.optString("openid").isNotBlank() && cred.optString("atk").isNotBlank()
         ChannelType.MYAPP_QQ -> cred.optString("openid").isNotBlank() && cred.optString("atk").isNotBlank()
         ChannelType.UC -> cred.optString("sid").isNotBlank() ||
@@ -301,6 +357,333 @@ internal object ChannelStore {
         prefs(context).edit()
             .remove(configKey(packageName, channel))
             .apply()
+    }
+
+    // ── Saved 3rd-Party QR Channel Cache ────────────────────────────────
+
+    fun qrChannelDisplayName(loginChannel: String): String =
+        QR_CHANNEL_NAME_MAP[loginChannel] ?: loginChannel
+
+    private fun loadSavedQrEntriesRaw(context: Context, gameKey: String): MutableList<JSONObject> {
+        val raw = prefs(context).getString(qrCacheKey(gameKey), null) ?: return ArrayList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return ArrayList()
+        val list = ArrayList<JSONObject>(arr.length())
+        val seen = HashSet<String>()
+        for (i in 0 until arr.length()) {
+            val entry = arr.optJSONObject(i) ?: continue
+            val id = entry.optString("id")
+            val ch = entry.optString("loginChannel")
+            val userRaw = entry.optString("userJson")
+            if (id.isNotBlank() && ch.isNotBlank() && userRaw.isNotBlank() && seen.add(id)) {
+                list.add(entry)
+            }
+        }
+        return list
+    }
+
+    private fun saveQrEntriesRaw(context: Context, gameKey: String, entries: List<JSONObject>) {
+        val editor = prefs(context).edit()
+        if (entries.isEmpty()) {
+            editor.remove(qrCacheKey(gameKey))
+        } else {
+            val arr = JSONArray()
+            for (item in entries) {
+                arr.put(item)
+            }
+            editor.putString(qrCacheKey(gameKey), arr.toString())
+        }
+        editor.apply()
+    }
+
+    internal data class SavedQrStoredPayload(
+        val account: SavedQrChannelAccount,
+        val userObj: JSONObject,
+        val refreshToken: String,
+    )
+
+    private fun entryToSavedQrAccount(entry: JSONObject): SavedQrChannelAccount {
+        val storedExp = entry.optLong("expiresAt", 0L)
+        val expiresAt = if (storedExp > 0L) {
+            storedExp
+        } else {
+            val rawUser = entry.optString("userJson")
+            if (rawUser.isNotBlank()) {
+                runCatching { extractQrJwtExpiresAtMs(JSONObject(rawUser)) }.getOrDefault(0L)
+            } else {
+                0L
+            }
+        }
+        val refreshToken = entry.optString("refreshToken").trim()
+        val storedRefExp = entry.optLong("refreshExpiresAt", 0L)
+        val refreshExpiresAt = when {
+            storedRefExp > 0L -> storedRefExp
+            refreshToken.isNotBlank() -> decodeJwtExpMs(refreshToken)
+            else -> 0L
+        }
+        return SavedQrChannelAccount(
+            id = entry.optString("id"),
+            loginChannel = entry.optString("loginChannel"),
+            uid = entry.optString("uid"),
+            displayLabel = entry.optString("displayLabel").ifBlank { entry.optString("loginChannel") },
+            srcClientType = entry.optInt("srcClientType", 1),
+            savedAt = entry.optLong("savedAt", 0L),
+            expiresAt = expiresAt,
+            refreshExpiresAt = refreshExpiresAt,
+            hasRefreshToken = refreshToken.isNotBlank(),
+            invalidated = entry.optBoolean("invalidated", false),
+        )
+    }
+
+    fun decodeJwtExpMs(token: String?): Long {
+        val raw = token?.trim().orEmpty()
+        if (raw.isEmpty()) return 0L
+        val parts = raw.split('.')
+        if (parts.size != 3 || parts[0].isEmpty() || parts[1].isEmpty() || parts[2].isEmpty()) return 0L
+        val payloadBytes = runCatching {
+            Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        }.getOrNull() ?: return 0L
+        val payloadObj = runCatching {
+            JSONObject(String(payloadBytes, StandardCharsets.UTF_8))
+        }.getOrNull() ?: return 0L
+        val exp = payloadObj.optLong("exp", 0L)
+        return when {
+            exp in 1_600_000_000L..4_102_444_800L -> exp * 1000L
+            exp in 1_600_000_000_000L..4_102_444_800_000L -> exp
+            else -> 0L
+        }
+    }
+
+    private fun decodeJsonFlexible(raw: String?): JSONObject? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("{")) {
+            return runCatching { JSONObject(trimmed) }.getOrNull()
+        }
+        val b64Decoded = runCatching {
+            String(Base64.decode(trimmed, Base64.DEFAULT), StandardCharsets.UTF_8).trim()
+        }.getOrNull() ?: runCatching {
+            String(Base64.decode(trimmed, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), StandardCharsets.UTF_8).trim()
+        }.getOrNull() ?: return null
+        if (!b64Decoded.startsWith("{")) return null
+        return runCatching { JSONObject(b64Decoded) }.getOrNull()
+    }
+
+    fun extractSauthJson(userObj: JSONObject): JSONObject? {
+        val pcExt = userObj.optJSONObject("pc_ext_info") ?: return null
+        val extraRaw = pcExt.opt("extra_unisdk_data")
+        val extraObj = when (extraRaw) {
+            is JSONObject -> extraRaw
+            is String -> decodeJsonFlexible(extraRaw)
+            else -> null
+        } ?: return null
+        val sauthRaw = extraObj.opt("SAUTH_JSON")
+        return when (sauthRaw) {
+            is JSONObject -> sauthRaw
+            is String -> decodeJsonFlexible(sauthRaw)
+            else -> null
+        }
+    }
+
+    fun replaceSauthAccessToken(userObj: JSONObject, newAccessToken: String): JSONObject? {
+        if (newAccessToken.isBlank()) return null
+        val copy = runCatching { JSONObject(userObj.toString()) }.getOrNull() ?: return null
+        val pcExt = copy.optJSONObject("pc_ext_info") ?: return null
+        val extraRaw = pcExt.opt("extra_unisdk_data")
+        val extraWasString = extraRaw is String
+        val extraObj = when (extraRaw) {
+            is JSONObject -> extraRaw
+            is String -> decodeJsonFlexible(extraRaw)
+            else -> null
+        } ?: return null
+        val sauthRaw = extraObj.opt("SAUTH_JSON")
+        val sauthWasPlainJsonString = sauthRaw is String && sauthRaw.trim().startsWith("{")
+        val sauthWasJsonObject = sauthRaw is JSONObject
+        val sauthObj = when (sauthRaw) {
+            is JSONObject -> sauthRaw
+            is String -> decodeJsonFlexible(sauthRaw)
+            else -> null
+        } ?: return null
+
+        sauthObj.put("access_token", newAccessToken)
+        val encodedSauth: Any = when {
+            sauthWasJsonObject -> sauthObj
+            sauthWasPlainJsonString -> sauthObj.toString()
+            else -> Base64.encodeToString(
+                sauthObj.toString().toByteArray(StandardCharsets.UTF_8),
+                Base64.NO_WRAP,
+            )
+        }
+        extraObj.put("SAUTH_JSON", encodedSauth)
+        pcExt.put("extra_unisdk_data", if (extraWasString) extraObj.toString() else extraObj)
+        return copy
+    }
+
+    private fun extractQrJwtExpiresAtMs(userObj: JSONObject): Long {
+        val sauthObj = extractSauthJson(userObj)
+        if (sauthObj != null) {
+            for (key in listOf("access_token", "sessionid", "token")) {
+                val exp = decodeJwtExpMs(sauthObj.optString(key))
+                if (exp > 0L) return exp
+            }
+        }
+        val userToken = userObj.optString("token").trim()
+        val directExp = decodeJwtExpMs(userToken)
+        if (directExp > 0L) return directExp
+        if (userToken.isNotEmpty()) {
+            val decodedTok = runCatching {
+                String(Base64.decode(userToken, Base64.DEFAULT), StandardCharsets.UTF_8).trim()
+            }.getOrNull()
+            val nestedExp = decodeJwtExpMs(decodedTok)
+            if (nestedExp > 0L) return nestedExp
+        }
+        return 0L
+    }
+
+    fun listSavedQrAccounts(context: Context, gameKey: String): List<SavedQrChannelAccount> =
+        loadSavedQrEntriesRaw(context, gameKey)
+            .map(::entryToSavedQrAccount)
+            .sortedByDescending { it.savedAt }
+
+    fun findSavedQrAccount(context: Context, gameKey: String, recordId: String): SavedQrChannelAccount? {
+        if (recordId.isBlank()) return null
+        return loadSavedQrEntriesRaw(context, gameKey)
+            .firstOrNull { it.optString("id") == recordId }
+            ?.let(::entryToSavedQrAccount)
+    }
+
+    fun loadSavedQrEntry(context: Context, gameKey: String, recordId: String): SavedQrStoredPayload? {
+        if (recordId.isBlank()) return null
+        val entry = loadSavedQrEntriesRaw(context, gameKey)
+            .firstOrNull { it.optString("id") == recordId }
+            ?: return null
+        val rawUser = entry.optString("userJson")
+        if (rawUser.isBlank()) return null
+        val userObj = runCatching { JSONObject(rawUser) }.getOrNull() ?: return null
+        return SavedQrStoredPayload(
+            account = entryToSavedQrAccount(entry),
+            userObj = userObj,
+            refreshToken = entry.optString("refreshToken").trim(),
+        )
+    }
+
+    fun loadSavedQrUserJson(context: Context, gameKey: String, recordId: String): JSONObject? =
+        loadSavedQrEntry(context, gameKey, recordId)?.userObj
+
+    fun updateSavedQrTokens(
+        context: Context,
+        gameKey: String,
+        recordId: String,
+        updatedUserObj: JSONObject? = null,
+        refreshToken: String? = null,
+    ): SavedQrChannelAccount? {
+        if (recordId.isBlank()) return null
+        val list = loadSavedQrEntriesRaw(context, gameKey)
+        val idx = list.indexOfFirst { it.optString("id") == recordId }
+        if (idx < 0) return null
+        val entry = list[idx]
+        if (updatedUserObj != null) {
+            entry.put("userJson", updatedUserObj.toString())
+            val newExp = extractQrJwtExpiresAtMs(updatedUserObj)
+            if (newExp > 0L) entry.put("expiresAt", newExp)
+        }
+        if (!refreshToken.isNullOrBlank()) {
+            val cleanRt = refreshToken.trim()
+            entry.put("refreshToken", cleanRt)
+            val rtExp = decodeJwtExpMs(cleanRt)
+            if (rtExp > 0L) entry.put("refreshExpiresAt", rtExp)
+        }
+        entry.put("invalidated", false)
+        entry.put("savedAt", System.currentTimeMillis())
+        saveQrEntriesRaw(context, gameKey, list)
+        return entryToSavedQrAccount(entry)
+    }
+
+    fun markSavedQrInvalidated(
+        context: Context,
+        gameKey: String,
+        recordId: String,
+        clearRefreshToken: Boolean = false,
+        markInvalidated: Boolean = true,
+    ): SavedQrChannelAccount? {
+        if (recordId.isBlank()) return null
+        val list = loadSavedQrEntriesRaw(context, gameKey)
+        val idx = list.indexOfFirst { it.optString("id") == recordId }
+        if (idx < 0) return null
+        val entry = list[idx]
+        if (clearRefreshToken) {
+            entry.remove("refreshToken")
+            entry.remove("refreshExpiresAt")
+        }
+        if (markInvalidated) {
+            entry.put("invalidated", true)
+        }
+        saveQrEntriesRaw(context, gameKey, list)
+        return entryToSavedQrAccount(entry)
+    }
+
+    fun saveScannedQrAccount(
+        context: Context,
+        gameKey: String,
+        userObj: JSONObject,
+    ): SavedQrChannelAccount? {
+        val loginChannel = userObj.optString("login_channel").trim()
+        val token = userObj.optString("token").trim()
+        if (loginChannel.isBlank() ||
+            loginChannel == "netease" ||
+            loginChannel == "external_netease" ||
+            token.isBlank()
+        ) {
+            return null
+        }
+        val uid = userObj.optString("id").trim()
+        if (uid.isBlank()) return null
+        val id = "$loginChannel:$uid"
+        val channelName = qrChannelDisplayName(loginChannel)
+        val uidTail = if (uid.length >= 4) "(${uid.takeLast(4)})" else ""
+        val rawNick = userObj.optString("nickname").trim()
+            .ifBlank { userObj.optString("display_username").trim() }
+            .ifBlank { userObj.optString("client_username").trim() }
+        val genericNick = rawNick.isBlank() ||
+            rawNick == uid ||
+            rawNick == "${loginChannel}_$uid" ||
+            rawNick.equals(loginChannel, ignoreCase = true)
+        val displayLabel = if (genericNick) {
+            "${channelName}扫码$uidTail"
+        } else {
+            "$channelName · $rawNick"
+        }
+        val srcClientType = userObj.optJSONObject("pc_ext_info")?.optInt("src_client_type", 1) ?: 1
+        val savedAt = System.currentTimeMillis()
+        val expiresAt = extractQrJwtExpiresAtMs(userObj)
+        val userCopy = runCatching { JSONObject(userObj.toString()) }.getOrElse { return null }
+        val newEntry = JSONObject().apply {
+            put("id", id)
+            put("loginChannel", loginChannel)
+            put("uid", uid)
+            put("displayLabel", displayLabel)
+            put("srcClientType", srcClientType)
+            put("savedAt", savedAt)
+            put("expiresAt", expiresAt)
+            put("invalidated", false)
+            put("userJson", userCopy.toString())
+        }
+        val list = loadSavedQrEntriesRaw(context, gameKey)
+        list.removeAll { it.optString("id") == id }
+        list.add(0, newEntry)
+        if (list.size > MAX_SAVED_QR_ACCOUNTS) {
+            list.subList(MAX_SAVED_QR_ACCOUNTS, list.size).clear()
+        }
+        saveQrEntriesRaw(context, gameKey, list)
+        return entryToSavedQrAccount(newEntry)
+    }
+
+    fun removeSavedQrAccount(context: Context, gameKey: String, recordId: String): Boolean {
+        if (recordId.isBlank()) return false
+        val list = loadSavedQrEntriesRaw(context, gameKey)
+        val removed = list.removeAll { it.optString("id") == recordId }
+        if (!removed) return false
+        saveQrEntriesRaw(context, gameKey, list)
+        return true
     }
 
     fun summarizeAccount(context: Context, gameKey: String, channel: ChannelType): ChannelAccountSummary {

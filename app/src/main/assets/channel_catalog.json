@@ -1,10 +1,10 @@
 {
-  "version": "2.2.4",
+  "version": "2.2.5",
   "min_app_version": "2.1.0",
-  "config_version": 13,
-  "updated_at": "2026-12-30",
-  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.2.4.apk",
-  "changelog": "- 新增「iOS QQ」与「应用宝（QQ）」渠道本机「QQ 一键授权」（单手机即可直接拉起手机 QQ 确认登录并自动返回），同时保留二维码扫码与「网页登录」兜底入口\n- 补充 Android 17（如 OriginOS 7 等）系统应用分身使用说明：由于 Android 17 限制了主空间与分身空间之间的本地回环通信，如需在分身游戏中使用本工具，请同时为本工具开启应用分身并在分身版中启动分身游戏",
+  "config_version": 14,
+  "updated_at": "2027-01-01",
+  "mirror_url": "https://dl.naptila.cc/netease-ios-v2.2.5.apk",
+  "changelog": "- 祝大家 2027 新年快乐！🎉\n- 新增第三方渠道服扫码缓存与 30 天滚动续期：开启「记住账号」后扫描游戏内二维码可自动缓存渠道账号（支持单游戏多号管理、悬浮窗快切与手动联网检测续期，30 天内登录一次即可自动滚动续期）\n- 新增 OPPO 扫码登录风控过验（内置滑块与二次安全校验）及九游 / UC 短信登录二次安全验证支持\n- 修复旧版游戏（如《阴阳师：百闻牌》《哈利波特：魔法觉醒》等）官服登录掉态与非 iOS 模式下扫码入口不显示的问题\n- 优化华为 / 荣耀扫码长轮询稳定性，新增《明日之后》九游渠道服支持并更新 VIVO 参数配置\n- 优化状态反馈为底部悬浮提示条，查看操作结果更直观",
   "games": {
     "ba2": {
       "package": "com.netease.ms",
@@ -314,7 +314,7 @@
       "channels": {
         "nearme_vivo": {
           "package_name": "com.netease.mrzh.vivo",
-          "sdk_version": "4.7.2.0"
+          "sdk_version": "4.9.1.0"
         },
         "huawei": {
           "app_id": "100245697",
@@ -341,6 +341,14 @@
         "oppo": {
           "package_name": "com.netease.mrzh.nearme.gamecenter",
           "sdk_version": "6070105"
+        },
+        "uc_platform": {
+          "uc_game_id": 833255,
+          "login_channel": "uc_platform",
+          "app_channel": "allysdk.uc_platform",
+          "version_code": 766,
+          "version_name": "5.0.766",
+          "sdk_version": "9.7.8.0"
         },
         "apple": {
           "enabled": true

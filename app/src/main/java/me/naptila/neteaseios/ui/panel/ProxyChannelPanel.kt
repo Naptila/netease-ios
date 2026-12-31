@@ -61,6 +61,7 @@ import me.naptila.neteaseios.channel.BrandVisuals
 import me.naptila.neteaseios.channel.ChannelAccountSummary
 import me.naptila.neteaseios.channel.ChannelSavedAccount
 import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.SavedQrChannelAccount
 import me.naptila.neteaseios.proxy.ProxyDebugFlags
 import me.naptila.neteaseios.proxy.ProxyTargetMode
 import me.naptila.neteaseios.ui.AppIcons
@@ -118,6 +119,8 @@ internal fun ProxyChannelsCard(
     onVerifyChannel: (ChannelType) -> Unit,
     onSelectChannelAccount: (ChannelType, String) -> Unit,
     onRemoveChannelAccount: (ChannelType, String) -> Unit,
+    onVerifySavedQrAccount: (String) -> Unit,
+    onRemoveSavedQrAccount: (String) -> Unit,
     onEditChannelConfig: (ChannelType) -> Unit,
     onSelectChannelSubAccount: (ChannelType, String) -> Unit,
 ) {
@@ -243,6 +246,258 @@ internal fun ProxyChannelsCard(
                     onEditConfig = { onEditChannelConfig(detailChannel) },
                     onSelectSubAccount = { subId -> onSelectChannelSubAccount(detailChannel, subId) },
                 )
+            }
+
+            if (state.savedQrAccounts.isNotEmpty()) {
+                SavedQrAccountsSection(
+                    accounts = state.savedQrAccounts,
+                    activeSavedQrId = (state.proxyMode as? ProxyTargetMode.SavedQr)?.recordId,
+                    verifyingSavedQrId = state.verifyingSavedQrId,
+                    verifyBusy = state.verifyingChannel != null || state.verifyingSavedQrId != null,
+                    dark = dark,
+                    onSelect = { acct ->
+                        onSelectProxyMode(
+                            ProxyTargetMode.SavedQr(
+                                recordId = acct.id,
+                                loginChannel = acct.loginChannel,
+                                label = acct.displayLabel,
+                            ),
+                        )
+                    },
+                    onVerify = onVerifySavedQrAccount,
+                    onRemove = onRemoveSavedQrAccount,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedQrAccountsSection(
+    accounts: List<SavedQrChannelAccount>,
+    activeSavedQrId: String?,
+    verifyingSavedQrId: String?,
+    verifyBusy: Boolean,
+    dark: Boolean,
+    onSelect: (SavedQrChannelAccount) -> Unit,
+    onVerify: (String) -> Unit,
+    onRemove: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val warnFg = if (dark) StatusWarningDark else StatusWarningLight
+    var expanded by remember(accounts.isEmpty()) { mutableStateOf(activeSavedQrId != null) }
+    var pendingDelete by remember { mutableStateOf<SavedQrChannelAccount?>(null) }
+
+    LaunchedEffect(activeSavedQrId) {
+        if (activeSavedQrId != null) {
+            expanded = true
+        }
+    }
+
+    pendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("移除扫码缓存") },
+            text = { Text("确定移除「${target.displayLabel}」吗？移除后如需登录该渠道需重新扫码。") },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("取消")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDelete = null
+                        onRemove(target.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = scheme.error),
+                ) {
+                    Text("移除")
+                }
+            },
+        )
+    }
+
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(180),
+        label = "savedQrChevronRotation",
+    )
+    val activeAcct = accounts.firstOrNull { it.id == activeSavedQrId }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = scheme.surfaceVariant.copy(alpha = if (dark) 0.42f else 0.5f),
+        border = BorderStroke(
+            1.dp,
+            if (activeAcct != null) scheme.primary.copy(alpha = 0.55f) else scheme.outlineVariant,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = AppIcons.QrCode,
+                    contentDescription = null,
+                    tint = if (activeAcct != null) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = if (activeAcct != null) "扫码缓存 · ${activeAcct.displayLabel}" else "扫码缓存",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (activeAcct != null) scheme.primary else scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "${accounts.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                Icon(
+                    imageVector = AppIcons.ChevronDown,
+                    contentDescription = if (expanded) "收起扫码缓存" else "展开扫码缓存",
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .graphicsLayer { rotationZ = chevronRotation },
+                )
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(tween(180)) + fadeIn(tween(150)),
+                exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = scheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                    val nowMs = System.currentTimeMillis()
+                    for (acct in accounts) {
+                        val isCurrent = acct.id == activeSavedQrId
+                        val isVerifying = acct.id == verifyingSavedQrId
+                        val effectiveExp = maxOf(
+                            acct.expiresAt,
+                            if (acct.hasRefreshToken) acct.refreshExpiresAt else 0L,
+                        )
+                        val (statusBadge, isExpiredBadge) = when {
+                            acct.invalidated -> "已失效" to true
+                            effectiveExp > 0L -> {
+                                val remainingMs = effectiveExp - nowMs
+                                when {
+                                    remainingMs <= 0L -> "已过期" to true
+                                    remainingMs < 3_600_000L -> {
+                                        val mins = ((remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+                                        "剩${mins}分" to false
+                                    }
+                                    remainingMs < 86_400_000L -> "剩${remainingMs / 3_600_000L}小时" to false
+                                    else -> {
+                                        val days = remainingMs / 86_400_000L
+                                        val hours = (remainingMs % 86_400_000L) / 3_600_000L
+                                        val text = when {
+                                            days >= 4L -> "剩${days}天"
+                                            hours > 0L -> "剩${days}天${hours}时"
+                                            else -> "剩${days}天"
+                                        }
+                                        text to false
+                                    }
+                                }
+                            }
+                            else -> {
+                                val ageHours = if (acct.savedAt > 0L) ((nowMs - acct.savedAt).coerceAtLeast(0L) / 3_600_000L) else 0L
+                                val likelyExpired = acct.savedAt > 0L && ageHours >= 72L
+                                val label = when {
+                                    acct.savedAt <= 0L -> ""
+                                    likelyExpired -> "可能已过期"
+                                    ageHours < 1L -> "刚刚"
+                                    ageHours < 24L -> "${ageHours}小时前"
+                                    else -> "${ageHours / 24L}天前"
+                                }
+                                label to likelyExpired
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (isCurrent) scheme.primary.copy(alpha = if (dark) 0.16f else 0.09f)
+                                    else Color.Transparent,
+                                )
+                                .clickable { onSelect(acct) }
+                                .padding(start = 13.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (isCurrent) {
+                                Icon(
+                                    imageVector = AppIcons.Check,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.size(14.dp))
+                            }
+                            Text(
+                                text = acct.displayLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isCurrent) scheme.primary else scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (statusBadge.isNotBlank()) {
+                                Text(
+                                    text = statusBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isExpiredBadge) warnFg else scheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(
+                                onClick = { onVerify(acct.id) },
+                                enabled = !verifyBusy,
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                if (isVerifying) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        color = scheme.primary,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = AppIcons.Refresh,
+                                        contentDescription = "检测并续期",
+                                        tint = if (isExpiredBadge) warnFg else scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { pendingDelete = acct },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Trash,
+                                    contentDescription = "移除扫码缓存",
+                                    tint = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

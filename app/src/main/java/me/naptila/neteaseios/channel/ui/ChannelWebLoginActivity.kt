@@ -511,7 +511,19 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
 
             if ((m == "vip.onFinish" || m == "accountExternalSdk.setToken") && !isPopup) {
                 val loginResp = paramObj.optJSONObject("loginResp") ?: paramObj
-                if (loginResp.optJSONObject("accountToken")?.optString("idToken")?.isNotBlank() == true) {
+                val hasIdToken = loginResp.optJSONObject("accountToken")?.optString("idToken")?.isNotBlank() == true
+                val secMap = loginResp.optJSONObject("secondaryTokenMap")
+                var hasSecMap = false
+                if (secMap != null) {
+                    val keys = secMap.keys()
+                    while (keys.hasNext()) {
+                        if (secMap.optString(keys.next()).isNotBlank()) {
+                            hasSecMap = true
+                            break
+                        }
+                    }
+                }
+                if (loginResp.optString("ssoid").isNotBlank() && (hasIdToken || hasSecMap)) {
                     completeOppo(loginResp)
                 }
                 sendJsCallback(isPopup, cb, JSONObject().put("code", 0).put("msg", "success!").put("data", JSONObject()))
@@ -641,7 +653,7 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
         Thread {
             while (pollingActive.get() && !handled.get() && !isFinishing) {
                 try {
-                    Thread.sleep(1800L)
+                    Thread.sleep(600L)
                 } catch (_: InterruptedException) {
                     break
                 }
@@ -694,7 +706,9 @@ internal class ChannelWebLoginActivity : ComponentActivity() {
                     is QrPollResult.Scanned -> {
                         runOnUiThread { statusView.text = poll.message }
                     }
-                    is QrPollResult.Pending -> Unit
+                    is QrPollResult.Pending,
+                    is QrPollResult.NeedCaptcha,
+                    is QrPollResult.NeedVerify -> Unit
                 }
             }
         }.start()

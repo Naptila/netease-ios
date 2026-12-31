@@ -1,10 +1,24 @@
 package me.naptila.neteaseios.ui.dialog
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
+import java.io.ByteArrayInputStream
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,6 +40,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -45,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -65,6 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +103,9 @@ import me.naptila.neteaseios.channel.net.QrBitmapGenerator
 import me.naptila.neteaseios.channel.provider.MyAppQqChannelProvider
 import me.naptila.neteaseios.channel.provider.OppoChannelProvider
 import me.naptila.neteaseios.channel.provider.QQChannelProvider
+import me.naptila.neteaseios.channel.provider.UcChannelProvider
 import me.naptila.neteaseios.channel.provider.VivoChannelProvider
+import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.round
 import kotlin.math.roundToInt
@@ -138,6 +157,76 @@ internal fun QrChannelLoginDialog(
     var needGrant by remember { mutableStateOf(false) }
     var granting by remember { mutableStateOf(false) }
     var handedOffToWeb by remember { mutableStateOf(false) }
+    var oppoCaptcha by remember { mutableStateOf<QrPollResult.NeedCaptcha?>(null) }
+    var oppoCaptchaNonce by remember { mutableIntStateOf(0) }
+    var oppoVerify by remember { mutableStateOf<QrPollResult.NeedVerify?>(null) }
+    var oppoStepBusy by remember { mutableStateOf(false) }
+
+    fun submitOppoStep(
+        captchaCode: String = "",
+        verifyTicket: String = "",
+        verifyProcessToken: String = "",
+        busyMsg: String,
+    ) {
+        if (channel != ChannelType.OPPO || oppoStepBusy) return
+        oppoStepBusy = true
+        terminalError = false
+        statusText = busyMsg
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    ChannelSessionManager.submitOppoQrStep(
+                        context = context,
+                        gameKey = gameKey,
+                        config = config,
+                        captchaCode = captchaCode,
+                        verifyTicket = verifyTicket,
+                        verifyProcessToken = verifyProcessToken,
+                    )
+                }.getOrElse { QrPollResult.Error(it.message ?: "提交验证异常") }
+            }
+            oppoStepBusy = false
+            when (res) {
+                is QrPollResult.Success -> {
+                    oppoCaptcha = null
+                    oppoVerify = null
+                    statusText = "登录成功：${res.nick}"
+                    onSuccess(res.nick)
+                }
+                is QrPollResult.NeedCaptcha -> {
+                    oppoVerify = null
+                    oppoCaptcha = res
+                    oppoCaptchaNonce++
+                    statusText = res.message
+                    tipText = res.tip
+                }
+                is QrPollResult.NeedVerify -> {
+                    oppoCaptcha = null
+                    oppoVerify = res
+                    statusText = res.message
+                    tipText = res.tip
+                }
+                is QrPollResult.Expired -> {
+                    oppoCaptcha = null
+                    oppoVerify = null
+                    terminalError = true
+                    statusText = res.message
+                }
+                is QrPollResult.Error -> {
+                    oppoCaptcha = null
+                    oppoVerify = null
+                    terminalError = true
+                    statusText = res.message
+                }
+                else -> {
+                    oppoCaptcha = null
+                    oppoVerify = null
+                    terminalError = true
+                    statusText = "OPPO 登录失败，请改用「网页登录」"
+                }
+            }
+        }
+    }
 
     DisposableEffect(gameKey, channel) {
         onDispose {
@@ -152,6 +241,9 @@ internal fun QrChannelLoginDialog(
         terminalError = false
         needGrant = false
         granting = false
+        oppoCaptcha = null
+        oppoVerify = null
+        oppoStepBusy = false
         qrBitmap = null
         webUrl = null
         appAuthUrl = null
@@ -191,14 +283,10 @@ internal fun QrChannelLoginDialog(
         loading = false
         statusText = if (bmp != null) "等待扫码确认…" else "二维码渲染失败，可尝试刷新"
 
-        val pollIntervalMs = if (
-            channel == ChannelType.MYAPP ||
-            channel == ChannelType.MYAPP_QQ ||
-            channel == ChannelType.IOS_QQ
-        ) {
-            1200L
-        } else {
-            1800L
+        val pollIntervalMs = when (channel) {
+            ChannelType.HUAWEI, ChannelType.HONOR -> 600L
+            ChannelType.MYAPP, ChannelType.MYAPP_QQ, ChannelType.IOS_QQ -> 1200L
+            else -> 1800L
         }
         while (isActive) {
             delay(pollIntervalMs)
@@ -211,6 +299,19 @@ internal fun QrChannelLoginDialog(
                 is QrPollResult.Scanned -> statusText = poll.message
                 is QrPollResult.NeedGrant -> {
                     needGrant = true
+                    statusText = poll.message
+                    tipText = poll.tip
+                    return@LaunchedEffect
+                }
+                is QrPollResult.NeedCaptcha -> {
+                    oppoCaptcha = poll
+                    oppoCaptchaNonce++
+                    statusText = poll.message
+                    tipText = poll.tip
+                    return@LaunchedEffect
+                }
+                is QrPollResult.NeedVerify -> {
+                    oppoVerify = poll
                     statusText = poll.message
                     tipText = poll.tip
                     return@LaunchedEffect
@@ -261,7 +362,38 @@ internal fun QrChannelLoginDialog(
                     color = scheme.onSurface,
                 )
 
-                if (!needGrant) {
+                val activeOppoCaptcha = oppoCaptcha
+                if (!needGrant && activeOppoCaptcha != null && oppoVerify == null) {
+                    key(oppoCaptchaNonce) {
+                        OppoQrCaptchaWebView(
+                            captchaDomain = activeOppoCaptcha.captchaDomain,
+                            captchaAppId = activeOppoCaptcha.captchaAppId,
+                            onSuccess = { token ->
+                                val resultJson = JSONObject()
+                                    .put("ret", 0)
+                                    .put("ticket", token)
+                                    .toString()
+                                val code = JSONObject()
+                                    .put("success", true)
+                                    .put("provider", "DINGXIANG")
+                                    .put("result", resultJson)
+                                    .toString()
+                                submitOppoStep(
+                                    captchaCode = code,
+                                    busyMsg = "滑块已通过，正在完成 OPPO 登录…",
+                                )
+                            },
+                            onFail = {
+                                statusText = "滑块验证未通过，请重试"
+                            },
+                            onLoadError = { errMsg ->
+                                oppoCaptcha = null
+                                terminalError = true
+                                statusText = "$errMsg，请改用下方「网页登录」"
+                            },
+                        )
+                    }
+                } else if (!needGrant && oppoVerify == null) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = Color.White,
@@ -432,6 +564,352 @@ internal fun QrChannelLoginDialog(
             }
         }
     }
+
+    val activeOppoVerify = oppoVerify
+    if (activeOppoVerify != null) {
+        OppoQrVerifyDialog(
+            verifyUrl = activeOppoVerify.verifyUrl,
+            verifyOrigin = activeOppoVerify.verifyOrigin,
+            onSuccess = { ticket, procToken ->
+                oppoVerify = null
+                submitOppoStep(
+                    verifyTicket = ticket,
+                    verifyProcessToken = procToken,
+                    busyMsg = "二次验证已通过，正在完成 OPPO 登录…",
+                )
+            },
+            onCancel = {
+                oppoVerify = null
+                statusText = "已取消二次安全校验，可重新扫码或改用「网页登录」"
+            },
+        )
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun OppoQrCaptchaWebView(
+    captchaDomain: String,
+    captchaAppId: String,
+    onSuccess: (String) -> Unit,
+    onFail: () -> Unit,
+    onLoadError: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewRef?.apply {
+                stopLoading()
+                removeJavascriptInterface("OppoQrBridge")
+                destroy()
+            }
+            webViewRef = null
+        }
+    }
+
+    val domain = remember(captchaDomain) {
+        captchaDomain.ifBlank { "https://captcha-sec.heytapmobi.com" }.trimEnd('/')
+    }
+    val html = remember(domain, captchaAppId) {
+        val domainLit = JSONObject.quote(domain)
+        val appIdLit = JSONObject.quote(captchaAppId.ifBlank { "4060aaa7cc8011b8664cb83cf655c3c0" })
+        """
+        <!doctype html>
+        <html>
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+          <style>
+            html,body{margin:0;padding:0;background:#fff;width:100%;height:100%;overflow:hidden;font-family:-apple-system,sans-serif;}
+            #wrap{display:flex;align-items:center;justify-content:center;width:100%;min-height:240px;padding:8px;box-sizing:border-box;}
+            #msg{color:#6b7280;font-size:13px;text-align:center;}
+          </style>
+        </head>
+        <body>
+          <div id="wrap"><div id="msg">正在加载 OPPO 安全滑块...</div></div>
+          <script>
+            (function(){
+              var d = $domainLit;
+              var aid = $appIdLit;
+              var settled = false;
+              var sc = document.createElement('script');
+              sc.src = d + '/dx-captcha/index.js';
+              sc.crossOrigin = 'anonymous';
+              var timer = setTimeout(function(){
+                if (!settled) {
+                  settled = true;
+                  if (window.OppoQrBridge) window.OppoQrBridge.onLoadError('滑块组件加载超时');
+                }
+              }, 12000);
+              sc.onload = function(){
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                if (!window._dx || typeof window._dx.Captcha !== 'function') {
+                  if (window.OppoQrBridge) window.OppoQrBridge.onLoadError('滑块组件初始化失败');
+                  return;
+                }
+                var wrap = document.getElementById('wrap');
+                wrap.innerHTML = '';
+                var host = document.createElement('div');
+                wrap.appendChild(host);
+                var w = Math.min(280, Math.max(220, (document.body.clientWidth || 296) - 16));
+                window._dx.Captcha(host, {
+                  appId: aid,
+                  language: 'zh_CN',
+                  width: w,
+                  isSaaS: false,
+                  apiServer: d,
+                  constIDServer: d + '/udid/c1',
+                  constID_js: d + '/dx-captcha/libs/const-id.js',
+                  ua_js: d + '/dx-captcha/libs/greenseer.js',
+                  publicPath: d + '/dx-captcha/',
+                  style: 'embed',
+                  constID_options: { iframeUrl: false },
+                  success: function(token) {
+                    if (window.OppoQrBridge) window.OppoQrBridge.onCaptchaSuccess(String(token || ''));
+                  },
+                  fail: function() {
+                    if (window.OppoQrBridge) window.OppoQrBridge.onCaptchaFail();
+                  }
+                });
+              };
+              sc.onerror = function(){
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                if (window.OppoQrBridge) window.OppoQrBridge.onLoadError('滑块组件加载失败');
+              };
+              document.body.appendChild(sc);
+            })();
+          </script>
+        </body>
+        </html>
+        """.trimIndent()
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, scheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(260.dp),
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    val cm = CookieManager.getInstance()
+                    cm.setAcceptCookie(true)
+                    cm.setAcceptThirdPartyCookies(this, true)
+                    webViewClient = WebViewClient()
+                    webChromeClient = WebChromeClient()
+                    addJavascriptInterface(
+                        object {
+                            @JavascriptInterface
+                            fun onCaptchaSuccess(token: String?) {
+                                mainHandler.post { onSuccess(token.orEmpty()) }
+                            }
+
+                            @JavascriptInterface
+                            fun onCaptchaFail() {
+                                mainHandler.post { onFail() }
+                            }
+
+                            @JavascriptInterface
+                            fun onLoadError(msg: String?) {
+                                mainHandler.post { onLoadError(msg.orEmpty().ifBlank { "滑块加载失败" }) }
+                            }
+                        },
+                        "OppoQrBridge",
+                    )
+                    loadDataWithBaseURL("$domain/", html, "text/html", "UTF-8", null)
+                    webViewRef = this
+                }
+            },
+        )
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun OppoQrVerifyDialog(
+    verifyUrl: String,
+    verifyOrigin: String,
+    onSuccess: (ticket: String, processToken: String) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewRef?.apply {
+                stopLoading()
+                removeJavascriptInterface("OppoQrBridge")
+                destroy()
+            }
+            webViewRef = null
+        }
+    }
+
+    val origin = remember(verifyOrigin) {
+        verifyOrigin.ifBlank { "https://id.heytap.com" }.trimEnd('/')
+    }
+    val wrapperHtml = remember(verifyUrl, origin) {
+        val urlLit = JSONObject.quote(verifyUrl)
+        val originLit = JSONObject.quote(origin)
+        """
+        <!doctype html>
+        <html>
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+          <style>
+            html,body,#fr{margin:0;padding:0;width:100%;height:100%;border:0;background:#fff;overflow:hidden;}
+          </style>
+        </head>
+        <body>
+          <iframe id="fr" allow="clipboard-read; clipboard-write"></iframe>
+          <script>
+            (function(){
+              var origin = $originLit;
+              var fr = document.getElementById('fr');
+              var port = null;
+              var msgFn = null;
+              function bindChannel(){
+                if (msgFn) { window.removeEventListener('message', msgFn); msgFn = null; }
+                if (port) { try { port.onmessage = null; port.close(); } catch (_) {} port = null; }
+                var mc = new MessageChannel();
+                port = mc.port1;
+                mc.port1.onmessage = function(ev) {
+                  var d = ev && ev.data;
+                  if (!d || typeof d !== 'object') return;
+                  if (d.type === 'validate_success' && d.ticket) {
+                    if (window.OppoQrBridge) {
+                      window.OppoQrBridge.onVerifySuccess(String(d.ticket), d.processToken ? String(d.processToken) : '');
+                    }
+                  } else if (d.type === 'close') {
+                    if (window.OppoQrBridge) window.OppoQrBridge.onVerifyClose();
+                  }
+                };
+                msgFn = function(ev) {
+                  if (ev.origin !== origin) return;
+                  if (ev.data === '[MessageChannelDelegator-name]: identify${"$$"}channel_loaded${"$$"}') {
+                    if (fr.contentWindow) {
+                      try {
+                        fr.contentWindow.postMessage(
+                          '[MessageChannelDelegator-name]: identify${"$$"}message_channel_port_passed${"$$"}',
+                          origin,
+                          [mc.port2]
+                        );
+                      } catch (_) {}
+                    }
+                    window.removeEventListener('message', msgFn);
+                    msgFn = null;
+                  }
+                };
+                window.addEventListener('message', msgFn);
+              }
+              bindChannel();
+              var firstLoad = true;
+              fr.addEventListener('load', function(){
+                if (firstLoad) { firstLoad = false; return; }
+                bindChannel();
+              });
+              fr.src = $urlLit;
+            })();
+          </script>
+        </body>
+        </html>
+        """.trimIndent()
+    }
+
+    Dialog(
+        onDismissRequest = onCancel,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = false,
+        ),
+    ) {
+        Surface(
+            color = Color.White,
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding(),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF111827))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "OPPO 二次安全校验",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                    )
+                    TextButton(onClick = onCancel) {
+                        Text(text = "取消", color = Color.White)
+                    }
+                }
+                AndroidView(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            val cm = CookieManager.getInstance()
+                            cm.setAcceptCookie(true)
+                            cm.setAcceptThirdPartyCookies(this, true)
+                            webViewClient = WebViewClient()
+                            webChromeClient = WebChromeClient()
+                            addJavascriptInterface(
+                                object {
+                                    @JavascriptInterface
+                                    fun onVerifySuccess(ticket: String?, processToken: String?) {
+                                        mainHandler.post { onSuccess(ticket.orEmpty(), processToken.orEmpty()) }
+                                    }
+
+                                    @JavascriptInterface
+                                    fun onVerifyClose() {
+                                        mainHandler.post { onCancel() }
+                                    }
+                                },
+                                "OppoQrBridge",
+                            )
+                            loadDataWithBaseURL("https://id-cn.heytap.com/", wrapperHtml, "text/html", "UTF-8", null)
+                            webViewRef = this
+                        }
+                    },
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -461,6 +939,7 @@ internal fun SmsChannelLoginDialog(
     var captchaBusy by remember(channel) { mutableStateOf(false) }
     var pendingSessionToken by remember { mutableStateOf<String?>(null) }
     var pendingAccounts by remember { mutableStateOf<List<SmsAccountChoice>>(emptyList()) }
+    var pendingUcRecheck by remember(channel) { mutableStateOf<Pair<String, String>?>(null) }
 
     fun loadCaptchaChallenge() {
         captchaBusy = true
@@ -510,9 +989,50 @@ internal fun SmsChannelLoginDialog(
                 is SmsSendResult.NeedCaptcha -> {
                     loadCaptchaChallenge()
                 }
+                is SmsSendResult.NeedRecheck -> {
+                    statusText = "触发九游安全验证，请在弹出的页面中完成验证…"
+                    pendingUcRecheck = "send_sms" to res.authUrl
+                }
                 is SmsSendResult.Error -> {
                     statusText = res.message
                 }
+            }
+        }
+    }
+
+    fun requestSubmitLogin(authCode: String? = null) {
+        if (busy) return
+        busy = true
+        statusText = if (authCode.isNullOrBlank()) "正在登录…" else "验证通过，正在登录…"
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                ChannelSessionManager.loginBySms(
+                    context = context,
+                    gameKey = gameKey,
+                    config = config,
+                    mobile = mobile,
+                    smsCode = smsCode,
+                    countryCode = countryCode,
+                    authCode = authCode,
+                )
+            }
+            busy = false
+            when (res) {
+                is SmsLoginResult.Success -> {
+                    SmsCooldownStore.clear(channel)
+                    onSuccess(res.nick)
+                }
+                is SmsLoginResult.NeedSelectAccount -> {
+                    mobile = res.mobile
+                    pendingSessionToken = res.sessionToken
+                    pendingAccounts = res.accounts
+                    statusText = "该手机号下有多个${channel.shortName}账号，请选择一个"
+                }
+                is SmsLoginResult.NeedRecheck -> {
+                    statusText = "触发九游安全验证，请在弹出的页面中完成验证…"
+                    pendingUcRecheck = "login" to res.authUrl
+                }
+                is SmsLoginResult.Error -> statusText = res.message
             }
         }
     }
@@ -639,37 +1159,7 @@ internal fun SmsChannelLoginDialog(
                     }
 
                     Button(
-                        onClick = {
-                            if (busy) return@Button
-                            busy = true
-                            statusText = "正在登录…"
-                            scope.launch {
-                                val res = withContext(Dispatchers.IO) {
-                                    ChannelSessionManager.loginBySms(
-                                        context = context,
-                                        gameKey = gameKey,
-                                        config = config,
-                                        mobile = mobile,
-                                        smsCode = smsCode,
-                                        countryCode = countryCode,
-                                    )
-                                }
-                                busy = false
-                                when (res) {
-                                    is SmsLoginResult.Success -> {
-                                        SmsCooldownStore.clear(channel)
-                                        onSuccess(res.nick)
-                                    }
-                                    is SmsLoginResult.NeedSelectAccount -> {
-                                        mobile = res.mobile
-                                        pendingSessionToken = res.sessionToken
-                                        pendingAccounts = res.accounts
-                                        statusText = "该手机号下有多个${channel.shortName}账号，请选择一个"
-                                    }
-                                    is SmsLoginResult.Error -> statusText = res.message
-                                }
-                            }
-                        },
+                        onClick = { requestSubmitLogin() },
                         enabled = !busy && mobile.isNotBlank() && smsCode.isNotBlank(),
                         shape = RoundedCornerShape(13.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -717,6 +1207,10 @@ internal fun SmsChannelLoginDialog(
                                                     onSuccess(res.nick)
                                                 }
                                                 is SmsLoginResult.Error -> statusText = res.message
+                                                is SmsLoginResult.NeedRecheck -> {
+                                                    statusText = "触发九游安全验证，请在弹出的页面中完成验证…"
+                                                    pendingUcRecheck = "login" to res.authUrl
+                                                }
                                                 is SmsLoginResult.NeedSelectAccount -> Unit
                                             }
                                         }
@@ -746,6 +1240,150 @@ internal fun SmsChannelLoginDialog(
                         Text("关闭")
                     }
                 }
+            }
+        }
+    }
+
+    val activeUcRecheck = pendingUcRecheck
+    if (activeUcRecheck != null) {
+        val (recheckAction, recheckUrl) = activeUcRecheck
+        UcRecheckWebDialog(
+            authUrl = recheckUrl,
+            onSuccess = { authCode ->
+                pendingUcRecheck = null
+                if (recheckAction == "send_sms") {
+                    requestSendSms(verificationToken = authCode)
+                } else {
+                    requestSubmitLogin(authCode = authCode)
+                }
+            },
+            onCancel = {
+                pendingUcRecheck = null
+                statusText = "已取消九游安全验证"
+            },
+        )
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun UcRecheckWebDialog(
+    authUrl: String,
+    onSuccess: (String) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val doneFlag = remember(authUrl) { AtomicBoolean(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewRef?.destroy()
+            webViewRef = null
+        }
+    }
+
+    fun tryComplete(url: String?): Boolean {
+        if (!UcChannelProvider.isRecheckCallbackUrl(url)) return false
+        val code = UcChannelProvider.extractRecheckAuthCode(url.orEmpty())
+        if (code.isNotBlank() && doneFlag.compareAndSet(false, true)) {
+            mainHandler.post { onSuccess(code) }
+        }
+        return true
+    }
+
+    Dialog(
+        onDismissRequest = onCancel,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = false,
+        ),
+    ) {
+        Surface(
+            color = Color.White,
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding(),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF111827))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "九游安全验证",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                    )
+                    TextButton(onClick = onCancel) {
+                        Text(text = "取消", color = Color.White)
+                    }
+                }
+                AndroidView(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            val cm = CookieManager.getInstance()
+                            cm.setAcceptCookie(true)
+                            cm.setAcceptThirdPartyCookies(this, true)
+                            webChromeClient = WebChromeClient()
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView,
+                                    request: WebResourceRequest,
+                                ): Boolean {
+                                    val url = request.url.toString()
+                                    if (tryComplete(url)) return true
+                                    val lower = url.lowercase()
+                                    return !lower.startsWith("http://") && !lower.startsWith("https://")
+                                }
+
+                                override fun shouldInterceptRequest(
+                                    view: WebView,
+                                    request: WebResourceRequest,
+                                ): WebResourceResponse? {
+                                    val url = request.url.toString()
+                                    if (tryComplete(url)) {
+                                        val html = "<html><body>安全验证已通过，正在返回...</body></html>"
+                                            .toByteArray(StandardCharsets.UTF_8)
+                                        return WebResourceResponse(
+                                            "text/html",
+                                            "UTF-8",
+                                            ByteArrayInputStream(html),
+                                        )
+                                    }
+                                    return super.shouldInterceptRequest(view, request)
+                                }
+
+                                override fun onPageStarted(
+                                    view: WebView,
+                                    url: String?,
+                                    favicon: Bitmap?,
+                                ) {
+                                    super.onPageStarted(view, url, favicon)
+                                    tryComplete(url)
+                                }
+                            }
+                            loadUrl(authUrl)
+                            webViewRef = this
+                        }
+                    },
+                )
             }
         }
     }

@@ -6,6 +6,7 @@ import me.naptila.neteaseios.channel.ChannelSessionManager
 import me.naptila.neteaseios.channel.ChannelStore
 import me.naptila.neteaseios.channel.ChannelType
 import me.naptila.neteaseios.channel.GameChannelCatalog
+import me.naptila.neteaseios.channel.SavedQrChannelAccount
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.IOException
@@ -40,7 +41,9 @@ internal class MpayProxyServer(context: Context) {
         val mode: ProxyTargetMode,
         val channel: ChannelType?,
         val config: ChannelConfig?,
+        val savedQr: SavedQrChannelAccount?,
         val channelArmed: Boolean,
+        val qrBridgeArmed: Boolean,
         val isIosTarget: Boolean,
     )
 
@@ -50,8 +53,8 @@ internal class MpayProxyServer(context: Context) {
             ProxyHttpResponse.json(200, """{"ok":true,"port":$port,"mode":"$modeId"}""")
         }
 
-        // Armed 3rd-party / Apple channel: automatic QR login bridge
-        group({ it.channelArmed }) {
+        // Armed 3rd-party / Apple / cached-QR channel: automatic QR login bridge
+        group({ it.qrBridgeArmed }) {
             route("*/api/qrcode/create_login", handler = ::handleArmedCreateLogin)
             get("*/api/qrcode/image", handler = ::handleArmedQrImage)
             get("*/api/qrcode/query", handler = ::handleArmedQrQuery)
@@ -181,13 +184,21 @@ internal class MpayProxyServer(context: Context) {
             config != null &&
             config.isConfigured() &&
             ChannelStore.summarizeAccount(appContext, current.gameKey, channel).loggedIn
+        val savedQr = if (current != null && mode is ProxyTargetMode.SavedQr) {
+            ChannelStore.findSavedQrAccount(appContext, current.gameKey, mode.recordId)
+        } else {
+            null
+        }
+        val qrBridgeArmed = channelArmed || savedQr != null
         val isIosTarget = mode is ProxyTargetMode.OfficialIos || channel?.isOfficialIosChannel == true
         return CallContext(
             current = current,
             mode = mode,
             channel = channel,
             config = config,
+            savedQr = savedQr,
             channelArmed = channelArmed,
+            qrBridgeArmed = qrBridgeArmed,
             isIosTarget = isIosTarget,
         )
     }
@@ -219,6 +230,15 @@ internal class MpayProxyServer(context: Context) {
     // ── Armed channel intercept handlers ────────────────────────────────
 
     private fun handleArmedCreateLogin(ctx: CallContext, @Suppress("UNUSED_PARAMETER") req: ProxyHttpRequest): ProxyHttpResponse {
+        val savedQr = ctx.savedQr
+        if (savedQr != null) {
+            val json = MpayResponsePatchers.buildArmedCreateLoginJson(
+                idTag = savedQr.loginChannel,
+                displayLabel = savedQr.displayLabel,
+            )
+            ProxyLog.add("<< 拦截 create_login (扫码缓存秒登: ch=${savedQr.loginChannel})")
+            return ProxyHttpResponse.json(200, json)
+        }
         val channel = checkNotNull(ctx.channel)
         val json = MpayResponsePatchers.buildArmedCreateLoginJson(channel)
         ProxyLog.add("<< 拦截 create_login (${channel.shortName} 自动秒登)")
@@ -234,6 +254,17 @@ internal class MpayProxyServer(context: Context) {
     }
 
     private fun handleArmedQrQuery(ctx: CallContext, req: ProxyHttpRequest): ProxyHttpResponse {
+        val savedQr = ctx.savedQr
+        if (savedQr != null) {
+            val (json, srcClientType) = MpayResponsePatchers.buildArmedQueryJson(
+                idTag = savedQr.loginChannel,
+                effectiveLoginChannel = savedQr.loginChannel,
+                srcClientType = savedQr.srcClientType,
+                requestedUuid = req.queryParam("uuid"),
+            )
+            ProxyLog.add("<< 拦截 qrcode/query -> status=2 (扫码缓存 ${savedQr.loginChannel}, src=$srcClientType)")
+            return ProxyHttpResponse.json(200, json)
+        }
         val channel = checkNotNull(ctx.channel)
         val effectiveLoginChannel = checkNotNull(ctx.config).effectiveLoginChannel()
         val (json, srcClientType) = MpayResponsePatchers.buildArmedQueryJson(
@@ -245,9 +276,27 @@ internal class MpayProxyServer(context: Context) {
         return ProxyHttpResponse.json(200, json)
     }
 
-    private fun handleArmedExchangeToken(ctx: CallContext, @Suppress("UNUSED_PARAMETER") req: ProxyHttpRequest): ProxyHttpResponse {
-        val channel = checkNotNull(ctx.channel)
+    private fun handleArmedExchangeToken(ctx: CallContext, req: ProxyHttpRequest): ProxyHttpResponse {
         val current = checkNotNull(ctx.current)
+        val savedQr = ctx.savedQr
+        if (savedQr != null) {
+            val userObj = runCatching {
+                SavedQrRenewal.ensureFreshUserJson(
+                    context = appContext,
+                    packageName = current.packageName,
+                    gameKey = current.gameKey,
+                    recordId = savedQr.id,
+                )
+            }.getOrNull() ?: ChannelStore.loadSavedQrUserJson(appContext, current.gameKey, savedQr.id)
+            if (userObj == null) {
+                ProxyLog.add("!! 扫码缓存已失效或不存在 (ch=${savedQr.loginChannel})，请重新扫码")
+                return ProxyHttpResponse.json(500, """{"code":1001,"reason":"channel_session_expired"}""")
+            }
+            val payload = JSONObject().put("user", userObj).toString()
+            ProxyLog.add("<< 回放扫码缓存凭据成功: ch=${savedQr.loginChannel}")
+            return ProxyHttpResponse.json(200, payload)
+        }
+        val channel = checkNotNull(ctx.channel)
         val config = checkNotNull(ctx.config)
         ProxyLog.add(">> 拦截 exchange_token，刷新 ${channel.shortName} 会话...")
         val session = runCatching {
@@ -260,8 +309,13 @@ internal class MpayProxyServer(context: Context) {
             ProxyLog.add("!! ${channel.shortName} 会话已失效，请回本工具重新登录该渠道")
             return ProxyHttpResponse.json(500, """{"code":1001,"reason":"channel_session_expired"}""")
         }
+        val legacyMpay = MpayResponsePatchers.isLegacyMpayVersion(extractRequestCv(req))
         val userJson = if (channel.isOfficialIosChannel) {
-            MpayResponsePatchers.buildOfficialIosExchangeUserJson(session, persistAccount = current.persistQrLogin)
+            MpayResponsePatchers.buildOfficialIosExchangeUserJson(
+                session = session,
+                persistAccount = current.persistQrLogin,
+                omitPcExtInfo = legacyMpay && current.persistQrLogin,
+            )
         } else {
             MpayResponsePatchers.buildChannelExchangeUserJson(session)
         }
@@ -306,17 +360,21 @@ internal class MpayProxyServer(context: Context) {
 
     // ── Upstream response transformers ──────────────────────────────────
 
+    private fun extractRequestCv(req: ProxyHttpRequest): String? =
+        req.param("cv")?.takeIf { it.isNotBlank() }
+            ?: MpayResponsePatchers.extractCvFromUserAgent(req.header("user-agent"))
+
     private fun transformConfigResponse(
         ctx: CallContext,
         req: ProxyHttpRequest,
         resp: ProxyHttpResponse,
     ): ProxyHttpResponse? {
         if (resp.statusCode != 200) return null
-        val configCv = req.queryParam("cv")
-            ?: MpayResponsePatchers.extractCvFromUserAgent(req.header("user-agent"))
+        val legacyMpay = MpayResponsePatchers.isLegacyMpayVersion(extractRequestCv(req))
         val patched = MpayResponsePatchers.patchConfig(
             origBytes = resp.body,
-            legacyMuMuIosFallback = ctx.isIosTarget && MpayResponsePatchers.isLegacyMpayVersion(configCv),
+            legacyMpayAdPlatform = legacyMpay,
+            legacyForceIosPlatform = legacyMpay && ctx.isIosTarget,
         )
         return resp.withBody(patched, JSON_CONTENT_TYPE)
     }
@@ -329,7 +387,7 @@ internal class MpayProxyServer(context: Context) {
         if (resp.statusCode != 200) return null
         val patched = MpayResponsePatchers.patchLoginMethods(
             origBytes = resp.body,
-            channelBridgeActive = ctx.channelArmed,
+            channelBridgeActive = ctx.qrBridgeArmed,
             enableAppleWebLogin = ctx.mode is ProxyTargetMode.OfficialIos,
         )
         return resp.withBody(patched, JSON_CONTENT_TYPE)
@@ -344,12 +402,32 @@ internal class MpayProxyServer(context: Context) {
         if ((resp.statusCode != 200 && resp.statusCode != 201) || resp.body.isEmpty()) return null
         val isQrExchange = req.path.endsWith("/api/users/login/qrcode/exchange_token")
         val persistAccount = !isQrExchange || ctx.current?.persistQrLogin == true
+        val legacyMpay = MpayResponsePatchers.isLegacyMpayVersion(extractRequestCv(req))
+        val current = ctx.current
         val patched = MpayResponsePatchers.patchUserResponseIfPresent(
             origBytes = resp.body,
             path = req.path,
             srcClientType = if (ctx.isIosTarget) 2 else 1,
             tag = if (ctx.isIosTarget) "iOS" else "安卓",
             persistAccount = persistAccount,
+            skipOfficialPcExtInfo = legacyMpay,
+            onThirdPartyQrExchange = if (current != null && isQrExchange && current.persistQrLogin) {
+                { userObj ->
+                    val saved = ChannelStore.saveScannedQrAccount(appContext, current.gameKey, userObj)
+                    if (saved != null) {
+                        ProxyLog.add("<< [扫码记住] 已缓存第三方扫码账号: ch=${saved.loginChannel}")
+                        MpayProxyService.notifyAccountStoreChanged(appContext)
+                        SavedQrRenewal.bootstrapRefreshTokenAsync(
+                            context = appContext,
+                            packageName = current.packageName,
+                            gameKey = current.gameKey,
+                            recordId = saved.id,
+                        )
+                    }
+                }
+            } else {
+                null
+            },
         )
         return resp.withBody(patched)
     }

@@ -11,6 +11,7 @@ import me.naptila.neteaseios.channel.net.ChannelCrypto
 import me.naptila.neteaseios.channel.net.ChannelHttp
 import me.naptila.neteaseios.channel.net.HttpResp
 import org.json.JSONObject
+import java.net.SocketTimeoutException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -41,6 +42,9 @@ internal object HonorChannelProvider {
         val stage: String = "qr",
         val grantCred: JSONObject? = null,
         val grantAt: Long = 0L,
+        val done: Boolean = false,
+        val nick: String = "",
+        val completedAt: Long = 0L,
     )
 
     private data class HonorGameSession(
@@ -84,6 +88,7 @@ internal object HonorChannelProvider {
         jar: Map<String, String>,
         extraQuery: Map<String, String> = emptyMap(),
         gameHeaders: Map<String, String>? = null,
+        readTimeoutMs: Int = 20_000,
     ): Pair<HttpResp, MutableMap<String, String>> {
         val hosts = sites[site] ?: sites["1"]!!
         val query = LinkedHashMap<String, String>().apply {
@@ -108,7 +113,7 @@ internal object HonorChannelProvider {
             if (ck.isNotBlank()) put("Cookie", ck)
         }
         val url = "https://${hosts[svcIdx]}$path?${ChannelHttp.encodeForm(query)}"
-        val resp = ChannelHttp.request(url, "POST", headers, body)
+        val resp = ChannelHttp.request(url, "POST", headers, body, readTimeoutMs = readTimeoutMs)
         return resp to ChannelHttp.mergeSetCookies(jar, resp.setCookies)
     }
 
@@ -285,22 +290,38 @@ internal object HonorChannelProvider {
 
     fun pollQr(context: Context, gameKey: String, config: ChannelConfig): QrPollResult {
         val p = pending[gameKey] ?: return QrPollResult.Expired("请先生成二维码")
-        if (p.stage == "grant" || p.qrToken.isBlank()) {
-            return QrPollResult.NeedGrant(
-                message = "该账号尚未授权此游戏",
-                tip = "请确认未登错账号或选错渠道（如华为服）",
-            )
+        if (p.done && System.currentTimeMillis() - p.completedAt < 60_000L) {
+            return QrPollResult.Success(p.nick)
+        }
+        if (p.stage == "grant") {
+            if (System.currentTimeMillis() - p.grantAt < 300_000L) {
+                return QrPollResult.NeedGrant(
+                    message = "该账号尚未授权此游戏",
+                    tip = "请确认未登错账号或选错渠道（如华为服）",
+                )
+            }
+            pending.remove(gameKey)
+            return QrPollResult.Expired("授权已过期，请重新扫码")
+        }
+        if (p.qrToken.isBlank()) {
+            pending.remove(gameKey)
+            return QrPollResult.Expired("请先生成二维码")
         }
         val dev = ensureDevice(context, gameKey)
-        val (resp, cookies) = accountPost(
-            site = p.qrSiteId,
-            svcIdx = 0,
-            path = "/DimensionalCode/async",
-            body = ChannelHttp.encodeForm(mapOf("qrToken" to p.qrToken)),
-            contentType = "application/x-www-form-urlencoded; charset=UTF-8",
-            dev = dev,
-            jar = p.cookies,
-        )
+        val (resp, cookies) = try {
+            accountPost(
+                site = p.qrSiteId,
+                svcIdx = 0,
+                path = "/DimensionalCode/async",
+                body = ChannelHttp.encodeForm(mapOf("qrToken" to p.qrToken)),
+                contentType = "application/x-www-form-urlencoded; charset=UTF-8",
+                dev = dev,
+                jar = p.cookies,
+                readTimeoutMs = 25_000,
+            )
+        } catch (_: SocketTimeoutException) {
+            return QrPollResult.Pending("等待扫码或网页确认…")
+        }
         p.cookies = cookies
         val scan = runCatching { JSONObject(resp.body) }.getOrDefault(JSONObject())
         val rc = if (scan.has("resultCode")) scan.opt("resultCode")?.toString().orEmpty().ifBlank { "0" } else "0"
@@ -391,7 +412,7 @@ internal object HonorChannelProvider {
             cred.put("nick", nick)
         }
         ChannelStore.saveCredJson(context, gameKey, ChannelType.HONOR, cred)
-        pending.remove(gameKey)
+        pending[gameKey] = PendingHonor(done = true, nick = nick, completedAt = System.currentTimeMillis())
         return QrPollResult.Success(nick)
     }
 
@@ -421,7 +442,7 @@ internal object HonorChannelProvider {
             cred.put("nick", nick)
         }
         ChannelStore.saveCredJson(context, gameKey, ChannelType.HONOR, cred)
-        pending.remove(gameKey)
+        pending[gameKey] = PendingHonor(done = true, nick = nick, completedAt = System.currentTimeMillis())
         return QrPollResult.Success(nick)
     }
 

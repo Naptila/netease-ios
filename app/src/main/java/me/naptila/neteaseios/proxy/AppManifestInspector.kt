@@ -2,9 +2,17 @@ package me.naptila.neteaseios.proxy
 
 import android.content.Context
 import android.content.res.XmlResourceParser
+import android.util.Base64
 import me.naptila.neteaseios.channel.GameChannelCatalog
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
+import java.nio.charset.StandardCharsets
+
+internal data class UniSdkGasConfig(
+    val gameId: String,
+    val gas3BaseUrl: String,
+    val signKey: String,
+)
 
 internal data class GameProxyInspection(
     val packageName: String,
@@ -170,6 +178,76 @@ internal object AppManifestInspector {
         }
     }
 
+    fun inspectUniSdkGasConfig(context: Context, packageName: String): UniSdkGasConfig? {
+        if (packageName.isBlank()) return null
+        val pkgCtx = runCatching {
+            context.applicationContext.createPackageContext(packageName, 0)
+        }.getOrNull() ?: return null
+
+        val prioritized = listOf("netease_data", "unisdk_qrcode_data", "gmbridge_data", "protocol_data")
+        val allAssets = runCatching { pkgCtx.assets.list("").orEmpty().toList() }.getOrDefault(emptyList())
+        val extraCandidates = allAssets.filter { it.endsWith("_data") && it !in prioritized }
+        val candidates = prioritized + extraCandidates
+
+        for (assetName in candidates) {
+            val raw = runCatching {
+                pkgCtx.assets.open(assetName).bufferedReader().use { it.readText() }
+            }.getOrNull()?.trim().orEmpty()
+            if (raw.isEmpty()) continue
+            val obj = parseMaybeBase64Json(raw) ?: continue
+            val rawKey = obj.optString("JF_LOG_KEY")
+            if (rawKey.isBlank()) continue
+            val serverKey = obj.optString("UNISDK_SERVER_KEY")
+            val signKey = decodeUniSdkStr(serverKey, rawKey).trim()
+            if (signKey.isBlank()) continue
+            val rawGid = obj.optString("JF_GAMEID")
+                .ifBlank { obj.optString("YY_GAMEID") }
+            val gameId = GameChannelCatalog.normalizeShortGameId(decodeUniSdkStr(serverKey, rawGid).trim())
+            val rawUrl = obj.optString("UNISDK_JF_GAS3_URL")
+            var gas3Url = decodeUniSdkStr(serverKey, rawUrl).trim()
+            if (gas3Url.isBlank() && gameId.isNotBlank()) {
+                gas3Url = "https://mgbsdk.matrix.netease.com/$gameId/sdk/"
+            }
+            if (gameId.isNotBlank() && gas3Url.startsWith("http")) {
+                val normalizedUrl = if (gas3Url.endsWith("/")) gas3Url else "$gas3Url/"
+                return UniSdkGasConfig(
+                    gameId = gameId,
+                    gas3BaseUrl = normalizedUrl,
+                    signKey = signKey,
+                )
+            }
+        }
+        return null
+    }
+
+    private fun parseMaybeBase64Json(raw: String): JSONObject? {
+        if (raw.startsWith("{")) {
+            return runCatching { JSONObject(raw) }.getOrNull()
+        }
+        val decoded = runCatching {
+            String(Base64.decode(raw, Base64.DEFAULT), StandardCharsets.UTF_8).trim()
+        }.getOrNull() ?: return null
+        if (!decoded.startsWith("{")) return null
+        return runCatching { JSONObject(decoded) }.getOrNull()
+    }
+
+    /** Matches UniSDK StrUtil.validate(String) using the 124-byte UNISDK_SERVER_KEY table. */
+    private fun decodeUniSdkStr(serverKeyB64: String, value: String): String {
+        if (serverKeyB64.isBlank() || value.isBlank()) return value
+        val raw = runCatching { Base64.decode(serverKeyB64, Base64.DEFAULT) }.getOrNull() ?: return value
+        if (raw.size != 124) return value
+        val map = HashMap<Byte, Byte>(62)
+        for (i in 0 until 62) {
+            val k = ((raw[i].toInt() - 76) + raw[i + 62].toInt()).toByte()
+            map[k] = raw[i + 62]
+        }
+        val bytes = value.toByteArray(StandardCharsets.UTF_8)
+        for (i in bytes.indices) {
+            map[bytes[i]]?.let { bytes[i] = it }
+        }
+        return String(bytes, StandardCharsets.UTF_8)
+    }
+
     private fun detectGameIdFromAssets(pkgCtx: Context): String? {
         val candidates = listOf("ntunisdk_common_data", "netease_data", "ntunisdk_data")
         for (assetName in candidates) {
@@ -186,16 +264,18 @@ internal object AppManifestInspector {
 
     private fun extractGameId(raw: String): String? {
         val trimmed = raw.trim()
-        if (trimmed.startsWith("{")) {
-            runCatching {
-                val obj = JSONObject(trimmed)
-                val id = obj.optString("JF_GAMEID")
-                    .ifBlank { obj.optString("JF_OPEN_LOG_GAMEID") }
-                    .ifBlank { obj.optString("GAME_ID") }
-                if (id.isNotBlank()) return id
+        val obj = parseMaybeBase64Json(trimmed)
+        if (obj != null) {
+            val serverKey = obj.optString("UNISDK_SERVER_KEY")
+            val id = obj.optString("COMMON_JF_GAMEID")
+                .ifBlank { obj.optString("JF_GAMEID") }
+                .ifBlank { obj.optString("JF_OPEN_LOG_GAMEID") }
+                .ifBlank { obj.optString("GAME_ID") }
+            if (id.isNotBlank()) {
+                return decodeUniSdkStr(serverKey, id)
             }
         }
-        val regex = Regex("""(?:JF_GAMEID|JF_OPEN_LOG_GAMEID|GAME_ID)\s*[:=]\s*["']?([a-zA-Z0-9_-]+)["']?""")
+        val regex = Regex("""(?:COMMON_JF_GAMEID|JF_GAMEID|JF_OPEN_LOG_GAMEID|GAME_ID)\s*[:=]\s*["']?([a-zA-Z0-9_-]+)["']?""")
         return regex.find(trimmed)?.groupValues?.getOrNull(1)
     }
 }

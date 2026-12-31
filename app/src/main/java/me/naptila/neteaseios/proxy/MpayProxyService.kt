@@ -124,11 +124,17 @@ internal class MpayProxyService : Service() {
             } else {
                 null
             }
+            val savedQrList = if (target != null) {
+                ChannelStore.listSavedQrAccounts(this, target.gameKey)
+            } else {
+                emptyList()
+            }
             ensureOverlay().showOrUpdate(
                 mode = mode,
                 channels = resolveLoggedInChannels(target),
                 channelAccounts = activeSummary?.accounts.orEmpty(),
                 selectedAccountId = activeSummary?.activeAccountId.orEmpty(),
+                savedQrAccounts = savedQrList,
             )
         } else {
             floatingOverlay?.hide()
@@ -148,10 +154,10 @@ internal class MpayProxyService : Service() {
         val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
         nm?.notify(NOTIF_ID, buildNotification("127.0.0.1:$port · ${formatModeLabel(updated)}（等待目标游戏连接）"))
         syncOverlay(updated)
-        val toastMsg = if (mode is ProxyTargetMode.Channel) {
-            "已切换为 ${formatModeLabel(updated)}，游戏内点扫码登录生效"
-        } else {
-            "已切换为 ${mode.displayName}"
+        val toastMsg = when (mode) {
+            is ProxyTargetMode.Channel -> "已切换为 ${formatModeLabel(updated)}，游戏内点扫码登录生效"
+            is ProxyTargetMode.SavedQr -> "已切换为 ${mode.label}，游戏内点扫码登录生效"
+            else -> "已切换为 ${mode.displayName}"
         }
         Toast.makeText(this, toastMsg, Toast.LENGTH_SHORT).show()
     }
@@ -325,6 +331,24 @@ internal class MpayProxyService : Service() {
                         .setOngoing(true)
                         .build())
                 }
+        }
+
+        fun notifyAccountStoreChanged(context: Context) {
+            accountRevision += 1L
+            val server = sharedServer
+            val running = server?.isRunning() == true
+            val port = if (running) server.getPort() else -1
+            publishState(
+                ProxyRuntimeState(
+                    running = running,
+                    port = port,
+                    target = server?.activeTarget,
+                    accountRevision = accountRevision,
+                ),
+            )
+            if (running) {
+                syncOverlayIfRunning(context)
+            }
         }
 
         fun stopProxy(context: Context) {

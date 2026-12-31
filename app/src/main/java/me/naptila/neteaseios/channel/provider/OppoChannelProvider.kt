@@ -60,6 +60,9 @@ internal object OppoChannelProvider {
             "J8PoGe2K7N3B1eUQqQIDAQAB"
     private const val ID_V1_SCENE_WEB = "7ZnczV5V9PmYBpMCKTiL"
     private const val ID_V1_SCENE_ANDROID_SDK = "99m1eE15MAUPz7pEtMUw"
+    private const val ID_V1_CAPTCHA_APP_ID = "4060aaa7cc8011b8664cb83cf655c3c0"
+    private const val ID_V1_CAPTCHA_DOMAIN = "https://captcha-sec.heytapmobi.com"
+    private const val ID_V1_VERIFY_ORIGIN = "https://id.heytap.com"
 
     private data class PendingOppoQr(
         val deviceId: String,
@@ -69,6 +72,10 @@ internal object OppoChannelProvider {
         val encKey: String,
         val encIv: String,
         val qid: String,
+        var confirmed: Boolean = false,
+        var processToken: String = "",
+        var sceneId: String = "",
+        var usedSdkHeaders: Boolean = false,
     )
 
     private val pendingQr = ConcurrentHashMap<String, PendingOppoQr>()
@@ -628,7 +635,7 @@ internal object OppoChannelProvider {
 
     // ── QR Login (Identity V1 Envelope) ─────────────────────────────────
 
-    private fun createQrSessionCtx(qid: String = ""): PendingOppoQr {
+    private fun createQrSessionCtx(deviceId: String = "", qid: String = ""): PendingOppoQr {
         val aesKey = ChannelCrypto.randomHex(16)
         val aesIv = ChannelCrypto.randomHex(16)
         val encKey = Base64.encodeToString(
@@ -640,7 +647,7 @@ internal object OppoChannelProvider {
             Base64.NO_WRAP,
         )
         return PendingOppoQr(
-            deviceId = ChannelCrypto.randomHex(32),
+            deviceId = deviceId.ifBlank { ChannelCrypto.randomHex(32) },
             traceId = "LG_${ChannelCrypto.randomHex(32)}",
             aesKey = aesKey,
             aesIv = aesIv,
@@ -706,9 +713,10 @@ internal object OppoChannelProvider {
         return if (code.isNotBlank()) "$msg (code=$code)" else msg
     }
 
-    fun startQr(gameKey: String, config: ChannelConfig): QrStartResult {
+    fun startQr(context: Context, gameKey: String, config: ChannelConfig): QrStartResult {
         require(config.get("package_name").isNotBlank()) { "当前游戏缺少 OPPO 包名配置" }
-        val ctx = createQrSessionCtx()
+        val dev = ensureDevice(context, gameKey)
+        val ctx = createQrSessionCtx(deviceId = dev.guidUuid)
         val res = identityV1Post(
             ctx = ctx,
             path = "/identity/v1/authn/scan-code/generate-qrcode",
@@ -739,30 +747,16 @@ internal object OppoChannelProvider {
         )
     }
 
-    fun pollQr(context: Context, gameKey: String, config: ChannelConfig): QrPollResult {
+    fun pollQr(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        captchaCode: String = "",
+        verifyTicket: String = "",
+        verifyProcessToken: String = "",
+    ): QrPollResult {
         val p = pendingQr[gameKey]
             ?: return QrPollResult.Expired("二维码会话已过期，请刷新二维码")
-        val stRes = identityV1Post(
-            ctx = p,
-            path = "/identity/v1/authn/scan-code/check-qrcode",
-            bodyObj = JSONObject().put("qid", p.qid),
-        )
-        val stData = stRes.optJSONObject("data")
-        if (stRes.optInt("code", -1) != 200 || stData == null) {
-            return QrPollResult.Error("OPPO 扫码状态查询失败：${extractV1Err(stRes, "未知错误")}")
-        }
-        val st = stData.optString("qrCodeStatus")
-        when (st) {
-            "INITIAL" -> return QrPollResult.Pending("等待扫码确认…")
-            "SCANNED" -> return QrPollResult.Scanned("已扫码，请在手机端确认登录…")
-            "EXPIRED", "INVALID", "CANCELED_LOGIN", "CANCELED_AUTHORIZE" -> {
-                pendingQr.remove(gameKey)
-                val msg = if (st.startsWith("CANCELED")) "已取消扫码登录" else "二维码已过期，请重新生成"
-                return QrPollResult.Expired(msg)
-            }
-            "CONFIRMED" -> Unit
-            else -> return QrPollResult.Pending("等待确认 ($st)…")
-        }
 
         val sdkHeaders = mapOf(
             "X-Biz-AppId" to APP_ID,
@@ -781,68 +775,192 @@ internal object OppoChannelProvider {
             }.toString(),
         )
 
-        var checkRes = identityV1Post(
-            ctx = p,
-            path = "/identity/v1/authn/check",
-            bodyObj = JSONObject().apply {
+        val vt = verifyTicket.trim()
+        val processToken: String
+        var ticket: String
+
+        if (vt.isNotEmpty()) {
+            val pt = verifyProcessToken.trim().ifBlank { p.processToken }.trim()
+            if (pt.isBlank()) {
+                pendingQr.remove(gameKey)
+                return QrPollResult.Expired("二次验证会话已过期，请重新扫码")
+            }
+            processToken = pt
+            ticket = vt
+            val judgeHeaders = if (p.usedSdkHeaders) sdkHeaders else emptyMap()
+            val judgeRes = identityV1Post(
+                ctx = p,
+                path = "/completion/v1/redirect-judge",
+                bodyObj = JSONObject().apply {
+                    put("reRegister", false)
+                    put("processToken", processToken)
+                    put("ticket", ticket)
+                },
+                extraHeaders = judgeHeaders,
+            )
+            if (judgeRes.optInt("code", -1) != 200) {
+                pendingQr.remove(gameKey)
+                return QrPollResult.Error("OPPO 扫码确认失败 [completion]：${extractV1Err(judgeRes, "流程校验失败")}")
+            }
+            val judgeData = judgeRes.optJSONObject("data")
+            if (judgeData != null) {
+                val updatedTicket = judgeData.optString("ticket")
+                if (updatedTicket.isNotBlank()) ticket = updatedTicket
+                if (judgeData.optString("completionUrl").isNotBlank() &&
+                    !judgeData.optBoolean("loginInterceptGuide", false)
+                ) {
+                    pendingQr.remove(gameKey)
+                    return QrPollResult.Error("OPPO 账号需补全信息，请点击下方「网页登录」完成")
+                }
+            }
+        } else {
+            val cap = captchaCode.trim()
+            if (!p.confirmed || cap.isEmpty()) {
+                val stRes = identityV1Post(
+                    ctx = p,
+                    path = "/identity/v1/authn/scan-code/check-qrcode",
+                    bodyObj = JSONObject().put("qid", p.qid),
+                )
+                val stData = stRes.optJSONObject("data")
+                if (stRes.optInt("code", -1) != 200 || stData == null) {
+                    return QrPollResult.Error("OPPO 扫码状态查询失败：${extractV1Err(stRes, "未知错误")}")
+                }
+                val st = stData.optString("qrCodeStatus")
+                when (st) {
+                    "INITIAL" -> return QrPollResult.Pending("等待扫码确认…")
+                    "SCANNED" -> return QrPollResult.Scanned("已扫码，请在手机端确认登录…")
+                    "EXPIRED", "INVALID", "CANCELED_LOGIN", "CANCELED_AUTHORIZE" -> {
+                        pendingQr.remove(gameKey)
+                        val msg = if (st.startsWith("CANCELED")) "已取消扫码登录" else "二维码已过期，请重新生成"
+                        return QrPollResult.Expired(msg)
+                    }
+                    "CONFIRMED" -> {
+                        p.confirmed = true
+                    }
+                    else -> return QrPollResult.Pending("等待确认 ($st)…")
+                }
+            }
+
+            fun buildCheckBody(sceneId: String): JSONObject = JSONObject().apply {
                 put("accountId", p.qid)
-                put("sceneId", ID_V1_SCENE_WEB)
+                put("sceneId", sceneId)
                 put("fromRegisterPage", false)
                 put("deviceToken", "{}")
-            },
-            extraHeaders = mapOf("X-Validation-Method" to "scan"),
-        )
-        var processToken = if (checkRes.optInt("code", -1) == 200) {
-            checkRes.optJSONObject("data")?.optString("processToken").orEmpty()
-        } else {
-            ""
-        }
-        if (processToken.isBlank()) {
-            val retryHeaders = LinkedHashMap<String, String>(sdkHeaders.size + 1).apply {
-                put("X-Validation-Method", "scan")
-                putAll(sdkHeaders)
+                if (cap.isNotEmpty()) {
+                    put("captchaCode", cap)
+                    put("captchaAppId", ID_V1_CAPTCHA_APP_ID)
+                }
             }
-            val retryRes = identityV1Post(
+
+            fun needCaptchaResult(): QrPollResult.NeedCaptcha {
+                p.confirmed = true
+                return QrPollResult.NeedCaptcha(
+                    captchaDomain = ID_V1_CAPTCHA_DOMAIN,
+                    captchaAppId = ID_V1_CAPTCHA_APP_ID,
+                    message = if (cap.isNotEmpty()) "滑块校验未通过，请重试" else "OPPO 触发安全校验，请完成下方滑块验证",
+                    tip = "验证通过后将自动登录，无需重新扫码",
+                )
+            }
+
+            var usedSdkHeaders = false
+            var usedSceneId = ID_V1_SCENE_WEB
+            val checkRes = identityV1Post(
                 ctx = p,
                 path = "/identity/v1/authn/check",
-                bodyObj = JSONObject().apply {
-                    put("accountId", p.qid)
-                    put("sceneId", ID_V1_SCENE_ANDROID_SDK)
-                    put("fromRegisterPage", false)
-                    put("deviceToken", "{}")
-                },
-                extraHeaders = retryHeaders,
+                bodyObj = buildCheckBody(ID_V1_SCENE_WEB),
+                extraHeaders = mapOf("X-Validation-Method" to "scan"),
             )
-            val retryToken = if (retryRes.optInt("code", -1) == 200) {
-                retryRes.optJSONObject("data")?.optString("processToken").orEmpty()
+            var pt = if (checkRes.optInt("code", -1) == 200) {
+                checkRes.optJSONObject("data")?.optString("processToken").orEmpty()
             } else {
                 ""
             }
-            if (retryToken.isNotBlank()) {
-                checkRes = retryRes
-                processToken = retryToken
-            } else {
-                pendingQr.remove(gameKey)
-                return QrPollResult.Error("OPPO 扫码校验失败 [check]：${extractV1Err(checkRes, "无 processToken")}")
+            if (pt.isBlank()) {
+                if (checkRes.optInt("code", -1) == 101001) {
+                    return needCaptchaResult()
+                }
+                val retryHeaders = LinkedHashMap<String, String>(sdkHeaders.size + 1).apply {
+                    put("X-Validation-Method", "scan")
+                    putAll(sdkHeaders)
+                }
+                val retryRes = identityV1Post(
+                    ctx = p,
+                    path = "/identity/v1/authn/check",
+                    bodyObj = buildCheckBody(ID_V1_SCENE_ANDROID_SDK),
+                    extraHeaders = retryHeaders,
+                )
+                val retryToken = if (retryRes.optInt("code", -1) == 200) {
+                    retryRes.optJSONObject("data")?.optString("processToken").orEmpty()
+                } else {
+                    ""
+                }
+                when {
+                    retryToken.isNotBlank() -> {
+                        pt = retryToken
+                        usedSdkHeaders = true
+                        usedSceneId = ID_V1_SCENE_ANDROID_SDK
+                    }
+                    retryRes.optInt("code", -1) == 101001 -> {
+                        return needCaptchaResult()
+                    }
+                    else -> {
+                        pendingQr.remove(gameKey)
+                        return QrPollResult.Error("OPPO 扫码校验失败 [check]：${extractV1Err(checkRes, "无 processToken")}")
+                    }
+                }
             }
-        }
+            processToken = pt
 
-        val valRes = identityV1Post(
-            ctx = p,
-            path = "/identity/v1/authn/validate",
-            bodyObj = JSONObject()
-                .put("validateParam", JSONObject())
-                .put("processToken", processToken),
-            extraHeaders = mapOf("X-Validation-Method" to "scan"),
-        )
-        val ticket = if (valRes.optInt("code", -1) == 200) {
-            valRes.optJSONObject("data")?.optString("ticket").orEmpty()
-        } else {
-            ""
-        }
-        if (ticket.isBlank()) {
-            pendingQr.remove(gameKey)
-            return QrPollResult.Error("OPPO 扫码确认失败 [validate]：${extractV1Err(valRes, "无 ticket")}")
+            val valHeaders = if (usedSdkHeaders) {
+                LinkedHashMap<String, String>(sdkHeaders.size + 1).apply {
+                    put("X-Validation-Method", "scan")
+                    putAll(sdkHeaders)
+                }
+            } else {
+                mapOf("X-Validation-Method" to "scan")
+            }
+            val valRes = identityV1Post(
+                ctx = p,
+                path = "/identity/v1/authn/validate",
+                bodyObj = JSONObject()
+                    .put("validateParam", JSONObject())
+                    .put("processToken", processToken),
+                extraHeaders = valHeaders,
+            )
+            val valData = if (valRes.optInt("code", -1) == 200) valRes.optJSONObject("data") else null
+            ticket = valData?.optString("ticket").orEmpty()
+            if (ticket.isBlank()) {
+                if (valData != null && valData.optString("verificationUrl").isNotBlank()) {
+                    p.confirmed = true
+                    p.processToken = processToken
+                    p.sceneId = usedSceneId
+                    p.usedSdkHeaders = usedSdkHeaders
+                    val verifyUrl = "$ID_V1_VERIFY_ORIGIN/identify-engine-web" +
+                        "?sceneId=${ChannelHttp.quoteStrict(usedSceneId)}" +
+                        "&bizAppKey=${ChannelHttp.quoteStrict(BIZ_APP_KEY)}" +
+                        "&region=CN" +
+                        "&processToken=${ChannelHttp.quoteStrict(processToken)}"
+                    return QrPollResult.NeedVerify(
+                        verifyUrl = verifyUrl,
+                        verifyOrigin = ID_V1_VERIFY_ORIGIN,
+                        message = "OPPO 触发二次安全校验，请在弹出的验证页中完成验证",
+                        tip = "验证通过后将自动登录，无需重新扫码",
+                    )
+                }
+                pendingQr.remove(gameKey)
+                if (valData != null) {
+                    val acctStatus = valData.optString("accountStatus")
+                    if (acctStatus.isNotBlank() && acctStatus != "NORMAL") {
+                        return QrPollResult.Error("OPPO 账号状态异常 ($acctStatus)，请改用「网页登录」查看")
+                    }
+                    if (valData.has("registered") && !valData.optBoolean("registered", true)) {
+                        return QrPollResult.Error("该 OPPO 账号未完成注册，请先在网页端登录")
+                    }
+                    val keys = valData.keys().asSequence().toList().joinToString(",")
+                    return QrPollResult.Error("OPPO 扫码确认失败 [validate]：无 ticket (keys=$keys)")
+                }
+                return QrPollResult.Error("OPPO 扫码确认失败 [validate]：${extractV1Err(valRes, "无 ticket")}")
+            }
         }
 
         val loginRes = identityV1Post(
@@ -860,11 +978,22 @@ internal object OppoChannelProvider {
             pendingQr.remove(gameKey)
             return QrPollResult.Error("OPPO 扫码换票失败 [login]：${extractV1Err(loginRes, "无数据")}")
         }
-        if (lr.optJSONObject("accountToken")?.optString("idToken").isNullOrBlank() ||
-            lr.optString("ssoid").isBlank()
-        ) {
+        val hasIdToken = !lr.optJSONObject("accountToken")?.optString("idToken").isNullOrBlank()
+        val secMap = lr.optJSONObject("secondaryTokenMap")
+        var hasSecMap = false
+        if (secMap != null) {
+            val keys = secMap.keys()
+            while (keys.hasNext()) {
+                if (secMap.optString(keys.next()).isNotBlank()) {
+                    hasSecMap = true
+                    break
+                }
+            }
+        }
+        if (lr.optString("ssoid").isBlank() || (!hasIdToken && !hasSecMap)) {
             pendingQr.remove(gameKey)
-            return QrPollResult.Error("OPPO 扫码返回字段异常")
+            val keys = lr.keys().asSequence().toList().joinToString(",")
+            return QrPollResult.Error("OPPO 扫码返回字段异常: keys=$keys")
         }
 
         val nick = completeWebLogin(context, gameKey, config, lr)
@@ -878,54 +1007,168 @@ internal object OppoChannelProvider {
 
     // ── Public Lifecycle: Web Login -> Authorize -> Fetch Accounts ──────
 
+    private fun isValidGameLogin(res: GameSdkLoginResp?): Boolean =
+        res != null && (res.code.isEmpty() || res.code == "200") && res.ticket.isNotBlank()
+
+    private data class EnsureGameLoginOutcome(
+        val loginRes: GameSdkLoginResp?,
+        val secondaryToken: String,
+        val dev: OppoDeviceState,
+        val diag: String,
+        val lastErr: Throwable?,
+    )
+
+    private fun ensureGameLogin(
+        context: Context,
+        gameKey: String,
+        pkgName: String,
+        cred: JSONObject,
+        dev: OppoDeviceState,
+        sdkVer: Int,
+        allowRefresh: Boolean,
+    ): EnsureGameLoginOutcome {
+        var curDev = dev
+        var secondaryToken = pickSecondaryToken(cred)
+        var loginRes: GameSdkLoginResp? = null
+        var lastErr: Throwable? = null
+        var diag = "cached"
+
+        if (secondaryToken.isNotBlank()) {
+            try {
+                loginRes = callGameSdkLogin(pkgName, secondaryToken, curDev, sdkVer)
+            } catch (e: Throwable) {
+                lastErr = e
+            }
+        }
+        if (!isValidGameLogin(loginRes) && allowRefresh) {
+            val loginResp = cred.optJSONObject("loginResp")
+            val refreshResp = if (loginResp != null) {
+                try {
+                    refreshOpenAccount(curDev, loginResp)
+                } catch (e: Throwable) {
+                    lastErr = e
+                    null
+                }
+            } else {
+                null
+            }
+            if (refreshResp != null && refreshResp.optBoolean("success", false)) {
+                val data = refreshResp.optJSONObject("data")
+                if (data != null && loginResp != null) {
+                    val secMap = data.optJSONObject("secondaryTokenMap")
+                    if (secMap != null && secMap.length() > 0) {
+                        cred.put("secondaryTokenMap", secMap)
+                        val dst = loginResp.optJSONObject("secondaryTokenMap") ?: JSONObject().also {
+                            loginResp.put("secondaryTokenMap", it)
+                        }
+                        val keys = secMap.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            dst.put(k, secMap.optString(k))
+                        }
+                    }
+                    val newDevId = data.optString("deviceId")
+                    if (newDevId.isNotBlank()) {
+                        loginResp.put("deviceId", newDevId)
+                        curDev = ensureDevice(context, gameKey, newDevId)
+                    }
+                    secondaryToken = pickSecondaryToken(cred)
+                    if (secondaryToken.isNotBlank()) {
+                        try {
+                            loginRes = callGameSdkLogin(pkgName, secondaryToken, curDev, sdkVer)
+                            lastErr = null
+                            diag = "rt_ok"
+                        } catch (e: Throwable) {
+                            lastErr = e
+                        }
+                    }
+                }
+            }
+        }
+        return EnsureGameLoginOutcome(
+            loginRes = loginRes,
+            secondaryToken = secondaryToken,
+            dev = curDev,
+            diag = diag,
+            lastErr = lastErr,
+        )
+    }
+
     fun completeWebLogin(
         context: Context,
         gameKey: String,
         config: ChannelConfig,
         loginResp: JSONObject,
     ): String {
-        val accountToken = loginResp.optJSONObject("accountToken")
-            ?: throw IllegalStateException("OPPO 登录响应缺少 accountToken")
-        val idToken = accountToken.optString("idToken")
-        if (idToken.isBlank() || loginResp.optString("ssoid").isBlank()) {
-            throw IllegalStateException("OPPO 登录响应不完整")
+        val idToken = loginResp.optJSONObject("accountToken")?.optString("idToken").orEmpty()
+        val ssoid = loginResp.optString("ssoid")
+        if (ssoid.isBlank()) {
+            throw IllegalStateException("OPPO 登录响应缺少 ssoid")
         }
         var dev = ensureDevice(context, gameKey, loginResp.optString("deviceId"))
-        val authResp = authorizeOpenAccount(dev, idToken)
-        if (!authResp.optBoolean("success", false)) {
-            throw IllegalStateException("OPPO OpenAccount 授权失败")
-        }
-        val authData = authResp.optJSONObject("data")
-        val serverDevId = authData?.optString("deviceId").orEmpty()
-        if (serverDevId.isNotBlank()) {
-            loginResp.put("deviceId", serverDevId)
-            dev = ensureDevice(context, gameKey, serverDevId)
+        if (idToken.isNotBlank()) {
+            val authResp = authorizeOpenAccount(dev, idToken)
+            if (!authResp.optBoolean("success", false)) {
+                throw IllegalStateException("OPPO OpenAccount 授权失败")
+            }
+            val authData = authResp.optJSONObject("data")
+            val serverDevId = authData?.optString("deviceId").orEmpty()
+            if (serverDevId.isNotBlank()) {
+                loginResp.put("deviceId", serverDevId)
+                dev = ensureDevice(context, gameKey, serverDevId)
+            }
         }
 
         val cred = JSONObject().apply {
             put("loginResp", loginResp)
-            put("authorized", true)
+            put("authorized", idToken.isNotBlank())
             put("updatedAt", System.currentTimeMillis())
         }
 
         val sdkVer = config.sdkVersion.toIntOrNull() ?: 6070105
         val pkgName = config.get("package_name")
-        val secondaryToken = pickSecondaryToken(cred)
-        var displayNick = loginResp.optString("ssoid")
+        var secondaryToken = pickSecondaryToken(cred)
+        if (idToken.isBlank() && secondaryToken.isBlank()) {
+            throw IllegalStateException("OPPO 登录响应缺少 accountToken 与 secondaryTokenMap")
+        }
+        var displayNick = loginResp.optString("userName")
+            .ifBlank { loginResp.optString("accountName") }
+            .ifBlank { ssoid }
 
         if (secondaryToken.isNotBlank() && pkgName.isNotBlank()) {
-            runCatching {
-                val loginRes = callGameSdkLogin(pkgName, secondaryToken, dev, sdkVer)
+            val outcome = ensureGameLogin(
+                context = context,
+                gameKey = gameKey,
+                pkgName = pkgName,
+                cred = cred,
+                dev = dev,
+                sdkVer = sdkVer,
+                allowRefresh = idToken.isBlank(),
+            )
+            dev = outcome.dev
+            secondaryToken = outcome.secondaryToken
+            val loginRes = outcome.loginRes
+            if (idToken.isBlank() && !isValidGameLogin(loginRes)) {
+                val detail = when {
+                    loginRes != null -> "code=${loginRes.code}" + if (loginRes.msg.isNotBlank()) " ${loginRes.msg}" else ""
+                    outcome.lastErr != null -> outcome.lastErr.message ?: outcome.lastErr.javaClass.simpleName
+                    else -> "无返回"
+                }
+                throw IllegalStateException("OPPO 游戏换票失败: $detail")
+            }
+            if (loginRes != null) {
                 if (loginRes.userName.isNotBlank()) displayNick = loginRes.userName
-                val roleRes = callGameSdkLatestRole(pkgName, secondaryToken, dev, sdkVer)
-                if (roleRes.accounts.isNotEmpty()) {
-                    val formatted = formatRoleAccounts(roleRes.accounts)
-                    cred.put("accounts", formatted.first)
-                    val sorted = roleRes.accounts.sortedByDescending { it.loginTime }
-                    val best = sorted.first()
-                    cred.put("chosenAccountId", best.accountId)
-                    val chosenLabel = formatted.second[best.accountId].orEmpty()
-                    if (chosenLabel.isNotBlank()) displayNick = chosenLabel
+                runCatching {
+                    val roleRes = callGameSdkLatestRole(pkgName, secondaryToken, dev, sdkVer)
+                    if (roleRes.accounts.isNotEmpty()) {
+                        val formatted = formatRoleAccounts(roleRes.accounts)
+                        cred.put("accounts", formatted.first)
+                        val sorted = roleRes.accounts.sortedByDescending { it.loginTime }
+                        val best = sorted.first()
+                        cred.put("chosenAccountId", best.accountId)
+                        val chosenLabel = formatted.second[best.accountId].orEmpty()
+                        if (chosenLabel.isNotBlank()) displayNick = chosenLabel
+                    }
                 }
             }
         }
@@ -961,44 +1204,21 @@ internal object OppoChannelProvider {
         if (pkgName.isBlank()) return null
 
         val sdkVer = config.sdkVersion.toIntOrNull() ?: 6070105
-        var dev = ensureDevice(context, gameKey, loginResp.optString("deviceId"))
-        var secondaryToken = pickSecondaryToken(cred)
-        var diag = "cached"
-
-        var loginRes: GameSdkLoginResp? = if (secondaryToken.isNotBlank()) {
-            runCatching { callGameSdkLogin(pkgName, secondaryToken, dev, sdkVer) }.getOrNull()
-        } else {
-            null
-        }
-
-        if (loginRes == null || (loginRes.code.isNotEmpty() && loginRes.code != "200") || loginRes.ticket.isBlank()) {
-            val refreshResp = runCatching { refreshOpenAccount(dev, loginResp) }.getOrNull() ?: return null
-            if (!refreshResp.optBoolean("success", false)) return null
-            val data = refreshResp.optJSONObject("data") ?: return null
-            val secMap = data.optJSONObject("secondaryTokenMap")
-            if (secMap != null && secMap.length() > 0) {
-                cred.put("secondaryTokenMap", secMap)
-                val dst = loginResp.optJSONObject("secondaryTokenMap") ?: JSONObject().also {
-                    loginResp.put("secondaryTokenMap", it)
-                }
-                val keys = secMap.keys()
-                while (keys.hasNext()) {
-                    val k = keys.next()
-                    dst.put(k, secMap.optString(k))
-                }
-            }
-            val newDevId = data.optString("deviceId")
-            if (newDevId.isNotBlank()) {
-                loginResp.put("deviceId", newDevId)
-                dev = ensureDevice(context, gameKey, newDevId)
-            }
-            secondaryToken = pickSecondaryToken(cred)
-            if (secondaryToken.isBlank()) return null
-            loginRes = callGameSdkLogin(pkgName, secondaryToken, dev, sdkVer)
-            diag = "rt_ok"
-        }
-
-        if ((loginRes.code.isNotEmpty() && loginRes.code != "200") || loginRes.ticket.isBlank()) {
+        val initDev = ensureDevice(context, gameKey, loginResp.optString("deviceId"))
+        val outcome = ensureGameLogin(
+            context = context,
+            gameKey = gameKey,
+            pkgName = pkgName,
+            cred = cred,
+            dev = initDev,
+            sdkVer = sdkVer,
+            allowRefresh = true,
+        )
+        val dev = outcome.dev
+        val secondaryToken = outcome.secondaryToken
+        val loginRes = outcome.loginRes
+        val diag = outcome.diag
+        if (!isValidGameLogin(loginRes) || loginRes == null) {
             return null
         }
 

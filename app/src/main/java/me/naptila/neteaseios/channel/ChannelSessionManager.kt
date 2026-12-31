@@ -51,7 +51,7 @@ internal object ChannelSessionManager {
         countryCode: String = "86",
         verificationToken: String? = null,
     ): SmsSendResult = when (config.channel) {
-        ChannelType.UC -> UcChannelProvider.sendSms(context, gameKey, config, mobile, countryCode).toSmsSendResult()
+        ChannelType.UC -> UcChannelProvider.sendSms(context, gameKey, config, mobile, countryCode, authCode = verificationToken)
         ChannelType.EWAN -> EwanChannelProvider.sendSms(context, gameKey, config, mobile).toSmsSendResult()
         ChannelType.GUOPAN -> GuopanChannelProvider.sendSms(context, gameKey, config, mobile).toSmsSendResult()
         ChannelType.M233 -> M233ChannelProvider.sendSms(context, gameKey, mobile, verificationToken)
@@ -92,6 +92,7 @@ internal object ChannelSessionManager {
         countryCode: String = "86",
         sessionToken: String? = null,
         accountId: String? = null,
+        authCode: String? = null,
     ): SmsLoginResult = when (config.channel) {
         ChannelType.UC -> UcChannelProvider.loginBySms(
             context = context,
@@ -102,6 +103,7 @@ internal object ChannelSessionManager {
             countryCode = countryCode,
             serviceTicket = sessionToken,
             accountId = accountId,
+            authCode = authCode,
         )
         ChannelType.EWAN -> EwanChannelProvider.loginBySms(
             context = context,
@@ -134,7 +136,7 @@ internal object ChannelSessionManager {
         ChannelType.HUAWEI -> HuaweiChannelProvider.startQr(context, gameKey)
         ChannelType.HONOR -> HonorChannelProvider.startQr(context, gameKey)
         ChannelType.VIVO -> VivoChannelProvider.startQr(gameKey, config)
-        ChannelType.OPPO -> OppoChannelProvider.startQr(gameKey, config)
+        ChannelType.OPPO -> OppoChannelProvider.startQr(context, gameKey, config)
         ChannelType.MYAPP -> MyAppWeChatChannelProvider.startQr(gameKey, config)
         ChannelType.MYAPP_QQ -> MyAppQqChannelProvider.startQr(gameKey, config)
         else -> error("渠道 ${config.channel.displayName} 不支持二维码登录")
@@ -151,6 +153,22 @@ internal object ChannelSessionManager {
         ChannelType.MYAPP_QQ -> MyAppQqChannelProvider.pollQr(context, gameKey, config)
         else -> QrPollResult.Error("渠道 ${config.channel.displayName} 不支持二维码轮询")
     }
+
+    fun submitOppoQrStep(
+        context: Context,
+        gameKey: String,
+        config: ChannelConfig,
+        captchaCode: String = "",
+        verifyTicket: String = "",
+        verifyProcessToken: String = "",
+    ): QrPollResult = OppoChannelProvider.pollQr(
+        context = context,
+        gameKey = gameKey,
+        config = config,
+        captchaCode = captchaCode,
+        verifyTicket = verifyTicket,
+        verifyProcessToken = verifyProcessToken,
+    )
 
     fun confirmQrGrant(context: Context, gameKey: String, config: ChannelConfig): QrPollResult = when (config.channel) {
         ChannelType.HONOR -> HonorChannelProvider.confirmGrant(context, gameKey, config)

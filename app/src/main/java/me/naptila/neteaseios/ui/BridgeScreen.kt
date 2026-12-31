@@ -1,11 +1,11 @@
 package me.naptila.neteaseios.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -41,6 +41,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,12 +61,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import me.naptila.neteaseios.R
 import me.naptila.neteaseios.bridge.GameSpec
 import me.naptila.neteaseios.bridge.InstalledGame
 import me.naptila.neteaseios.bridge.SeedTransportMode
 import me.naptila.neteaseios.channel.ChannelAccountSummary
 import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.SavedQrChannelAccount
 import me.naptila.neteaseios.proxy.GameProxyInspection
 import me.naptila.neteaseios.proxy.ProxyRuntimeState
 import me.naptila.neteaseios.proxy.ProxyTargetMode
@@ -108,6 +111,7 @@ internal data class BridgeUiState(
     val busy: Boolean = false,
     val statusMessage: String = "请先选择目标网易游戏。",
     val statusTone: StatusTone = StatusTone.Neutral,
+    val statusNonce: Long = 0L,
     val submittedCurrent: Boolean = false,
     val unconfirmedCurrent: Boolean = false,
     val transportMode: SeedTransportMode = SeedTransportMode.STANDARD,
@@ -123,7 +127,9 @@ internal data class BridgeUiState(
     val deepLinkOverride: String = "",
     val configuredChannels: Set<ChannelType> = emptySet(),
     val channelAccounts: Map<ChannelType, ChannelAccountSummary> = emptyMap(),
+    val savedQrAccounts: List<SavedQrChannelAccount> = emptyList(),
     val verifyingChannel: ChannelType? = null,
+    val verifyingSavedQrId: String? = null,
     val expiredChannels: Set<ChannelType> = emptySet(),
 ) {
     val effectiveGameId: String?
@@ -158,6 +164,8 @@ internal fun BridgeScreen(
     onVerifyChannel: (ChannelType) -> Unit,
     onSelectChannelAccount: (ChannelType, String) -> Unit,
     onRemoveChannelAccount: (ChannelType, String) -> Unit,
+    onVerifySavedQrAccount: (String) -> Unit,
+    onRemoveSavedQrAccount: (String) -> Unit,
     onEditChannelConfig: (ChannelType) -> Unit,
     onSelectChannelSubAccount: (ChannelType, String) -> Unit,
     onUpdateDeepLinkOverride: (String) -> Unit,
@@ -244,40 +252,11 @@ internal fun BridgeScreen(
                         onOpenGame = onOpenGame,
                     )
 
-                    if (isWide) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            StatusFeedbackBanner(
-                                busy = state.busy,
-                                message = state.statusMessage,
-                                tone = state.statusTone,
-                                dark = dark,
-                                modifier = Modifier.weight(1f),
-                            )
-                            EngineTabSwitcher(
-                                activeTab = state.engineTab,
-                                enabled = !state.busy,
-                                onSelectTab = onSelectEngineTab,
-                                modifier = Modifier.width(if (isTabletWide) 280.dp else 236.dp),
-                            )
-                        }
-                    } else {
-                        StatusFeedbackBanner(
-                            busy = state.busy,
-                            message = state.statusMessage,
-                            tone = state.statusTone,
-                            dark = dark
-                        )
-
-                        EngineTabSwitcher(
-                            activeTab = state.engineTab,
-                            enabled = !state.busy,
-                            onSelectTab = onSelectEngineTab,
-                        )
-                    }
+                    EngineTabSwitcher(
+                        activeTab = state.engineTab,
+                        enabled = !state.busy,
+                        onSelectTab = onSelectEngineTab,
+                    )
 
                     if (state.engineTab == BridgeEngineTab.LOCAL_PROXY) {
                         ProxyEngineCard(
@@ -294,6 +273,8 @@ internal fun BridgeScreen(
                             onVerifyChannel = onVerifyChannel,
                             onSelectChannelAccount = onSelectChannelAccount,
                             onRemoveChannelAccount = onRemoveChannelAccount,
+                            onVerifySavedQrAccount = onVerifySavedQrAccount,
+                            onRemoveSavedQrAccount = onRemoveSavedQrAccount,
                             onEditChannelConfig = { ch ->
                                 if (state.currentGame == null) showAppPicker = true else onEditChannelConfig(ch)
                             },
@@ -327,6 +308,15 @@ internal fun BridgeScreen(
                     }
                 }
             }
+
+            FloatingStatusToast(
+                busy = state.busy,
+                message = state.statusMessage,
+                tone = state.statusTone,
+                nonce = state.statusNonce,
+                dark = dark,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 }
@@ -829,74 +819,87 @@ private fun StatusPill(
 }
 
 @Composable
-private fun StatusFeedbackBanner(
+private fun FloatingStatusToast(
     busy: Boolean,
     message: String,
     tone: StatusTone,
+    nonce: Long,
     dark: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val targetBg = when {
-        busy -> scheme.primaryContainer
-        tone == StatusTone.Success -> if (dark) StatusSuccessContainerDark else StatusSuccessContainerLight
-        tone == StatusTone.Warning -> if (dark) StatusWarningContainerDark else StatusWarningContainerLight
-        tone == StatusTone.Error -> if (dark) StatusErrorContainerDark else StatusErrorContainerLight
-        else -> scheme.surfaceVariant.copy(alpha = if (dark) 0.75f else 0.85f)
-    }
-    val targetFg = when {
-        busy -> scheme.onPrimaryContainer
-        tone == StatusTone.Success -> if (dark) StatusSuccessDark else StatusSuccessLight
-        tone == StatusTone.Warning -> if (dark) StatusWarningDark else StatusWarningLight
-        tone == StatusTone.Error -> if (dark) StatusErrorDark else StatusErrorLight
-        else -> scheme.onSurfaceVariant
+    var visible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(nonce, busy) {
+        if (busy) {
+            visible = true
+        } else if (nonce > 0L && message.isNotBlank()) {
+            visible = true
+            val durationMs = if (message.length > 26) 3400L else 2400L
+            delay(durationMs)
+            visible = false
+        } else {
+            visible = false
+        }
     }
 
-    val containerColor by animateColorAsState(targetBg, tween(250), label = "statusBg")
-    val contentColor by animateColorAsState(targetFg, tween(250), label = "statusFg")
+    val accentColor = when {
+        busy -> Color(0xFF93C5FD)
+        tone == StatusTone.Success -> StatusSuccessDark
+        tone == StatusTone.Warning -> StatusWarningDark
+        tone == StatusTone.Error -> StatusErrorDark
+        else -> Color(0xFFCBD5E1)
+    }
+    val containerColor = if (dark) Color(0xF2243046) else Color(0xEB151D2E)
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, contentColor.copy(alpha = 0.18f)),
-        modifier = modifier.fillMaxWidth()
+    AnimatedVisibility(
+        visible = visible && message.isNotBlank(),
+        enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
+        exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { it / 2 },
+        modifier = modifier
+            .safeDrawingPadding()
+            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .widthIn(max = 460.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = containerColor,
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .clickable(enabled = !busy) { visible = false },
         ) {
-            if (busy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.4.dp,
-                    color = contentColor
-                )
-            } else {
-                val icon = when (tone) {
-                    StatusTone.Success -> AppIcons.Check
-                    StatusTone.Warning, StatusTone.Error -> AppIcons.Alert
-                    StatusTone.Neutral -> AppIcons.Info
+            Row(
+                modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = accentColor,
+                    )
+                } else {
+                    val icon = when (tone) {
+                        StatusTone.Success -> AppIcons.CheckCircle
+                        StatusTone.Warning, StatusTone.Error -> AppIcons.Alert
+                        StatusTone.Neutral -> AppIcons.Info
+                    }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(17.dp),
+                    )
                 }
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            AnimatedContent(
-                targetState = message,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                label = "statusText",
-                modifier = Modifier.weight(1f)
-            ) { text ->
                 Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
-                    color = contentColor
+                    color = Color.White,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -983,6 +986,8 @@ private fun BridgeScreenPreview() {
             onVerifyChannel = {},
             onSelectChannelAccount = { _, _ -> },
             onRemoveChannelAccount = { _, _ -> },
+            onVerifySavedQrAccount = {},
+            onRemoveSavedQrAccount = {},
             onEditChannelConfig = {},
             onSelectChannelSubAccount = { _, _ -> },
             onUpdateDeepLinkOverride = {},

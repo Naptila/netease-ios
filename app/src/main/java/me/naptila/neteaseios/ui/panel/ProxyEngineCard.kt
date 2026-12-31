@@ -64,6 +64,8 @@ internal fun ProxyEngineCard(
     onVerifyChannel: (ChannelType) -> Unit,
     onSelectChannelAccount: (ChannelType, String) -> Unit,
     onRemoveChannelAccount: (ChannelType, String) -> Unit,
+    onVerifySavedQrAccount: (String) -> Unit,
+    onRemoveSavedQrAccount: (String) -> Unit,
     onEditChannelConfig: (ChannelType) -> Unit,
     onSelectChannelSubAccount: (ChannelType, String) -> Unit,
     onUpdateDeepLinkOverride: (String) -> Unit,
@@ -95,6 +97,8 @@ internal fun ProxyEngineCard(
             onVerifyChannel = onVerifyChannel,
             onSelectChannelAccount = onSelectChannelAccount,
             onRemoveChannelAccount = onRemoveChannelAccount,
+            onVerifySavedQrAccount = onVerifySavedQrAccount,
+            onRemoveSavedQrAccount = onRemoveSavedQrAccount,
             onEditChannelConfig = onEditChannelConfig,
             onSelectChannelSubAccount = onSelectChannelSubAccount,
         )
@@ -148,6 +152,7 @@ private fun ProxyControlCard(
 
     val selectedMode = state.proxyMode
     val selectedChannel = (selectedMode as? ProxyTargetMode.Channel)?.channelType
+    val selectedSavedQr = selectedMode as? ProxyTargetMode.SavedQr
     val selectedChannelSummary = selectedChannel?.let { state.channelAccounts[it] }
     val channelArmed = selectedChannel != null && selectedChannelSummary?.loggedIn == true
 
@@ -261,7 +266,7 @@ private fun ProxyControlCard(
                                 color = scheme.onSurface,
                             )
                             Text(
-                                text = "扫码登录时保留官服账号",
+                                text = "扫码登录时保留官服及渠道服账号",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                             )
@@ -313,14 +318,15 @@ private fun ProxyControlCard(
                 }
             }
 
-            // Active channel status hint (official modes are already highlighted above)
-            if (selectedChannel != null) {
+            // Active channel / cached QR status hint (official modes are already highlighted above)
+            if (selectedChannel != null || selectedSavedQr != null) {
+                val isArmed = channelArmed || selectedSavedQr != null
                 Surface(
                     shape = RoundedCornerShape(13.dp),
-                    color = if (channelArmed) successBg else scheme.surfaceVariant.copy(alpha = if (dark) 0.45f else 0.6f),
+                    color = if (isArmed) successBg else scheme.surfaceVariant.copy(alpha = if (dark) 0.45f else 0.6f),
                     border = BorderStroke(
                         1.dp,
-                        if (channelArmed) successFg.copy(alpha = 0.35f) else scheme.outlineVariant,
+                        if (isArmed) successFg.copy(alpha = 0.35f) else scheme.outlineVariant,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -332,19 +338,25 @@ private fun ProxyControlCard(
                         Icon(
                             imageVector = AppIcons.QrCode,
                             contentDescription = null,
-                            tint = if (channelArmed) successFg else scheme.primary,
+                            tint = if (isArmed) successFg else scheme.primary,
                             modifier = Modifier.size(17.dp),
                         )
-                        val activeNick = selectedChannelSummary?.nick.orEmpty()
-                        Text(
-                            text = if (channelArmed) {
+                        val bannerText = when {
+                            selectedSavedQr != null ->
+                                "${selectedSavedQr.label}（游戏内点「扫码登录」自动登录）"
+                            selectedChannel != null && channelArmed -> {
+                                val activeNick = selectedChannelSummary?.nick.orEmpty()
                                 val acctSuffix = if (activeNick.isNotBlank()) " · $activeNick" else ""
                                 "${selectedChannel.displayName}$acctSuffix（游戏内点「扫码登录」自动登录）"
-                            } else {
+                            }
+                            selectedChannel != null ->
                                 "请先在下方登录「${selectedChannel.displayName}」"
-                            },
+                            else -> ""
+                        }
+                        Text(
+                            text = bannerText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (channelArmed) successFg else scheme.onSurfaceVariant,
+                            color = if (isArmed) successFg else scheme.onSurfaceVariant,
                         )
                     }
                 }

@@ -13,6 +13,7 @@ import me.naptila.neteaseios.channel.net.HttpResp
 import me.naptila.neteaseios.proxy.ProxyDebugFlags
 import me.naptila.neteaseios.proxy.ProxyLog
 import org.json.JSONObject
+import java.net.SocketTimeoutException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -25,9 +26,12 @@ internal object HuaweiChannelProvider {
     private const val UA = "com.huawei.hwid/5.3.0.312 (Linux; Android 12; SM-G9910) RestClient/5.3.0.312"
 
     private data class PendingHuawei(
-        val qrToken: String,
-        val qrCode: String,
-        var cookies: MutableMap<String, String>,
+        val qrToken: String = "",
+        val qrCode: String = "",
+        var cookies: MutableMap<String, String> = LinkedHashMap(),
+        val done: Boolean = false,
+        val nick: String = "",
+        val completedAt: Long = 0L,
     )
 
     private val pending = ConcurrentHashMap<String, PendingHuawei>()
@@ -55,6 +59,7 @@ internal object HuaweiChannelProvider {
         body: String,
         contentType: String,
         jar: Map<String, String>,
+        readTimeoutMs: Int = 20_000,
     ): Pair<HttpResp, MutableMap<String, String>> {
         val headers = LinkedHashMap<String, String>().apply {
             put("Content-Type", contentType)
@@ -63,7 +68,13 @@ internal object HuaweiChannelProvider {
             val ck = ChannelHttp.serializeCookies(jar)
             if (ck.isNotBlank()) put("Cookie", ck)
         }
-        val resp = ChannelHttp.request("$url&ctrID=${ctrId()}", "POST", headers, body)
+        val resp = ChannelHttp.request(
+            urlStr = "$url&ctrID=${ctrId()}",
+            method = "POST",
+            headers = headers,
+            body = body,
+            readTimeoutMs = readTimeoutMs,
+        )
         val merged = ChannelHttp.mergeSetCookies(jar, resp.setCookies)
         return resp to merged
     }
@@ -93,23 +104,48 @@ internal object HuaweiChannelProvider {
 
     fun pollQr(context: Context, gameKey: String): QrPollResult {
         val p = pending[gameKey] ?: return QrPollResult.Expired("请先生成二维码")
+        if (p.done && System.currentTimeMillis() - p.completedAt < 60_000L) {
+            return QrPollResult.Success(p.nick)
+        }
+        if (p.qrToken.isBlank()) {
+            pending.remove(gameKey)
+            return QrPollResult.Expired("请先生成二维码")
+        }
         val url = "$QR_HOST/DimensionalCode/async?Version=$VER&cVersion=HwID_5.3.0.312&blackScreen=0&appBrand=HUAWEI"
-        val (resp, cookies) = hwPost(
-            url,
-            "qrToken=${ChannelHttp.quoteStrict(p.qrToken)}",
-            "application/x-www-form-urlencoded; charset=UTF-8",
-            p.cookies,
-        )
+        val (resp, cookies) = try {
+            hwPost(
+                url = url,
+                body = "qrToken=${ChannelHttp.quoteStrict(p.qrToken)}",
+                contentType = "application/x-www-form-urlencoded; charset=UTF-8",
+                jar = p.cookies,
+                readTimeoutMs = 25_000,
+            )
+        } catch (_: SocketTimeoutException) {
+            return QrPollResult.Pending("等待扫码或网页确认…")
+        }
         p.cookies = cookies
         val scan = runCatching { JSONObject(resp.body) }.getOrDefault(JSONObject())
+        val rc = if (scan.has("resultCode")) {
+            scan.opt("resultCode")?.toString().orEmpty().ifBlank { "0" }
+        } else {
+            "0"
+        }
+        if (rc == "103000201") {
+            pending.remove(gameKey)
+            return QrPollResult.Expired("二维码已过期，请重新生成")
+        }
         val userId = scan.optString("userID")
         if (userId.isBlank()) {
             if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
                 val keys = scan.keys().asSequence().toList().joinToString(",")
-                val rc = scan.optString("resultCode").ifBlank { scan.optString("errorCode") }
-                ProxyLog.add("[DBG][华为] async HTTP ${resp.statusCode} pending (rc=$rc, keys=[$keys])")
+                val dbgRc = rc.ifBlank { scan.optString("errorCode") }
+                ProxyLog.add("[DBG][华为] async HTTP ${resp.statusCode} pending (rc=$dbgRc, keys=[$keys])")
             }
-            return QrPollResult.Pending("等待扫码或网页确认…")
+            return if (rc == "103000202") {
+                QrPollResult.Scanned("已扫码，请在手机端确认…")
+            } else {
+                QrPollResult.Pending("等待扫码或网页确认…")
+            }
         }
         if (ProxyDebugFlags.ENABLE_DEBUG_SETTINGS) {
             ProxyLog.add("[DBG][华为] async 已拿到授权，开始 loginByQrCode (site=${scan.optString("siteID", "1")}, acctType=${scan.optString("accountType", "0")})")
@@ -158,7 +194,7 @@ internal object HuaweiChannelProvider {
             put("updatedAt", System.currentTimeMillis())
         }
         ChannelStore.saveCredJson(context, gameKey, ChannelType.HUAWEI, cred)
-        pending.remove(gameKey)
+        pending[gameKey] = PendingHuawei(done = true, nick = nick, completedAt = System.currentTimeMillis())
         return QrPollResult.Success(nick)
     }
 

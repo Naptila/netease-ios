@@ -451,6 +451,19 @@ internal data class ChannelAccountSummary(
     val accounts: List<ChannelSavedAccount> = emptyList(),
 )
 
+internal data class SavedQrChannelAccount(
+    val id: String,
+    val loginChannel: String,
+    val uid: String,
+    val displayLabel: String,
+    val srcClientType: Int = 1,
+    val savedAt: Long = 0L,
+    val expiresAt: Long = 0L,
+    val refreshExpiresAt: Long = 0L,
+    val hasRefreshToken: Boolean = false,
+    val invalidated: Boolean = false,
+)
+
 internal data class QrStartResult(
     val qrText: String? = null,
     val qrImageBase64: String? = null,
@@ -464,6 +477,18 @@ internal sealed interface QrPollResult {
     data class Pending(val message: String) : QrPollResult
     data class Scanned(val message: String) : QrPollResult
     data class NeedGrant(val message: String, val tip: String) : QrPollResult
+    data class NeedCaptcha(
+        val captchaDomain: String,
+        val captchaAppId: String,
+        val message: String,
+        val tip: String,
+    ) : QrPollResult
+    data class NeedVerify(
+        val verifyUrl: String,
+        val verifyOrigin: String,
+        val message: String,
+        val tip: String,
+    ) : QrPollResult
     data class Success(val nick: String) : QrPollResult
     data class Expired(val message: String) : QrPollResult
     data class Error(val message: String) : QrPollResult
@@ -482,6 +507,7 @@ internal data class SmsCaptchaChallenge(
 internal sealed interface SmsSendResult {
     data class Sent(val codeLength: Int = 6) : SmsSendResult
     data class NeedCaptcha(val message: String) : SmsSendResult
+    data class NeedRecheck(val authUrl: String, val message: String) : SmsSendResult
     data class Error(val message: String) : SmsSendResult
 }
 
@@ -492,6 +518,7 @@ internal sealed interface SmsLoginResult {
         val sessionToken: String,
         val accounts: List<SmsAccountChoice>,
     ) : SmsLoginResult
+    data class NeedRecheck(val authUrl: String, val message: String) : SmsLoginResult
     data class Error(val message: String) : SmsLoginResult
 }
 

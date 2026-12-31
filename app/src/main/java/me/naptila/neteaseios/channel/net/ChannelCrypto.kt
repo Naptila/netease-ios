@@ -46,6 +46,12 @@ internal object ChannelCrypto {
         )
     }
 
+    fun hmacSha256Hex(key: String, data: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key.toByteArray(StandardCharsets.UTF_8), "HmacSHA256"))
+        return bytesToHex(mac.doFinal(data.toByteArray(StandardCharsets.UTF_8)))
+    }
+
     fun hmacSha1Base64(key: String, data: String): String {
         val mac = Mac.getInstance("HmacSHA1")
         mac.init(SecretKeySpec(key.toByteArray(StandardCharsets.UTF_8), "HmacSHA1"))

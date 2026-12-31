@@ -151,6 +151,8 @@ class MainActivity : ComponentActivity() {
                     onVerifyChannel = proxyController::verifyChannelSession,
                     onSelectChannelAccount = proxyController::selectChannelAccount,
                     onRemoveChannelAccount = proxyController::removeChannelAccount,
+                    onVerifySavedQrAccount = proxyController::verifySavedQrAccount,
+                    onRemoveSavedQrAccount = proxyController::removeSavedQrAccount,
                     onEditChannelConfig = proxyController::openChannelConfigEditor,
                     onSelectChannelSubAccount = proxyController::selectChannelSubAccount,
                     onUpdateDeepLinkOverride = proxyController::updateDeepLinkOverride,
@@ -276,10 +278,30 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showMessage(text: String, tone: StatusTone) {
-        uiState = uiState.copy(statusMessage = text, statusTone = tone)
+        uiState = uiState.copy(
+            statusMessage = text,
+            statusTone = tone,
+            statusNonce = uiState.statusNonce + 1L,
+        )
     }
 
     private fun refreshFromPrefs(updateStatusMessage: Boolean) {
-        uiState = MainPreferences.hydrateUiState(this, uiState, updateStatusMessage)
+        val prevMsg = uiState.statusMessage
+        val prevSubmitted = uiState.submittedCurrent
+        val prevUnconfirmed = uiState.unconfirmedCurrent
+        val hydrated = MainPreferences.hydrateUiState(this, uiState, updateStatusMessage)
+        val classicTransition = updateStatusMessage &&
+            hydrated.engineTab == BridgeEngineTab.GM_BRIDGE &&
+            hydrated.statusMessage != prevMsg &&
+            (
+                (hydrated.submittedCurrent && !prevSubmitted) ||
+                    (hydrated.unconfirmedCurrent && !prevUnconfirmed) ||
+                    hydrated.statusTone == StatusTone.Error
+                )
+        uiState = if (classicTransition) {
+            hydrated.copy(statusNonce = hydrated.statusNonce + 1L)
+        } else {
+            hydrated
+        }
     }
 }

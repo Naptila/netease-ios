@@ -1,6 +1,7 @@
 package me.naptila.neteaseios.proxy
 
 import me.naptila.neteaseios.channel.ChannelType
+import me.naptila.neteaseios.channel.SavedQrChannelAccount
 
 internal object ProxyDebugFlags {
     /** Flip to true in source code to enable manual channel config, deeplink override, and live proxy logs. */
@@ -26,10 +27,30 @@ internal sealed interface ProxyTargetMode {
         override val displayName: String = channelType.displayName
     }
 
+    data class SavedQr(
+        val recordId: String,
+        val loginChannel: String,
+        val label: String,
+    ) : ProxyTargetMode {
+        override val id: String = "$SAVED_QR_PREFIX$recordId"
+        override val displayName: String = label
+    }
+
     companion object {
-        fun fromId(id: String?): ProxyTargetMode = when (id) {
-            null, "", OfficialAndroid.id -> OfficialAndroid
-            OfficialIos.id -> OfficialIos
+        const val SAVED_QR_PREFIX = "qr:"
+
+        fun fromId(
+            id: String?,
+            savedQrAccounts: List<SavedQrChannelAccount> = emptyList(),
+        ): ProxyTargetMode = when {
+            id.isNullOrBlank() || id == OfficialAndroid.id -> OfficialAndroid
+            id == OfficialIos.id -> OfficialIos
+            id.startsWith(SAVED_QR_PREFIX) -> {
+                val recId = id.removePrefix(SAVED_QR_PREFIX)
+                savedQrAccounts.firstOrNull { it.id == recId }?.let {
+                    SavedQr(recordId = it.id, loginChannel = it.loginChannel, label = it.displayLabel)
+                } ?: OfficialAndroid
+            }
             else -> ChannelType.fromId(id)?.let { Channel(it) } ?: OfficialAndroid
         }
     }

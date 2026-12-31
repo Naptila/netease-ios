@@ -55,5 +55,9 @@ internal object BrandVisuals {
         ProxyTargetMode.OfficialAndroid -> OFFICIAL_ANDROID
         ProxyTargetMode.OfficialIos -> OFFICIAL_IOS
         is ProxyTargetMode.Channel -> forChannel(mode.channelType)
+        is ProxyTargetMode.SavedQr ->
+            ChannelType.entries.firstOrNull { it.loginChannel == mode.loginChannel && !it.isOfficialIosChannel }
+                ?.let(::forChannel)
+                ?: OFFICIAL_ANDROID
     }
 }

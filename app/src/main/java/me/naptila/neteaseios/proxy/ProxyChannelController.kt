@@ -79,7 +79,7 @@ internal class ProxyChannelController(
     }
 
     fun inspectProxyTargetAsync(packageName: String) {
-        updateState { it.copy(expiredChannels = emptySet(), verifyingChannel = null) }
+        updateState { it.copy(expiredChannels = emptySet(), verifyingChannel = null, verifyingSavedQrId = null) }
         scope.launch {
             val inspection = withContext(Dispatchers.IO) {
                 AppManifestInspector.inspect(context, packageName)
@@ -105,6 +105,7 @@ internal class ProxyChannelController(
                 it.copy(
                     configuredChannels = emptySet(),
                     channelAccounts = emptyMap(),
+                    savedQrAccounts = emptyList(),
                 )
             }
             return
@@ -116,10 +117,25 @@ internal class ProxyChannelController(
         for (ch in ChannelType.entries) {
             accounts[ch] = ChannelStore.summarizeAccount(context, gameKey, ch)
         }
+        val savedQr = ChannelStore.listSavedQrAccounts(context, gameKey)
+        val resolvedMode = when (val curMode = state.proxyMode) {
+            is ProxyTargetMode.SavedQr -> {
+                val matched = savedQr.firstOrNull { it.id == curMode.recordId }
+                if (matched != null) {
+                    ProxyTargetMode.SavedQr(matched.id, matched.loginChannel, matched.displayLabel)
+                } else {
+                    MainPreferences.saveProxyMode(context, pkg, ProxyTargetMode.OfficialAndroid.id)
+                    ProxyTargetMode.OfficialAndroid
+                }
+            }
+            else -> curMode
+        }
         updateState {
             it.copy(
                 configuredChannels = configured,
                 channelAccounts = accounts,
+                savedQrAccounts = savedQr,
+                proxyMode = resolvedMode,
             )
         }
     }
@@ -146,6 +162,9 @@ internal class ProxyChannelController(
             is ProxyTargetMode.Channel ->
                 if (running) "已切换为「${mode.displayName}」：若游戏已通过代理启动，回游戏点「扫码登录」即可切换；否则强停后冷启。"
                 else "已切换为「${mode.displayName}」，强停目标游戏后冷启即可登录。"
+            is ProxyTargetMode.SavedQr ->
+                if (running) "已切换为「${mode.label}」：回游戏点「扫码登录」即可免扫码直进（如已过期请切回官服重扫）。"
+                else "已切换为「${mode.label}」，冷启游戏后点「扫码登录」即可免扫码直进。"
             ProxyTargetMode.OfficialIos ->
                 if (running) "已切换为「iOS 官服」：若游戏已通过代理启动，回游戏「切换账号」重选同一账号即可切到 iOS，无需删号。"
                 else "已切换为「iOS 官服」，强停目标游戏后冷启生效。"
@@ -272,6 +291,58 @@ internal class ProxyChannelController(
             "已移除「${channel.displayName}」登录凭据。"
         }
         showMessage(msg, StatusTone.Neutral)
+    }
+
+    fun removeSavedQrAccount(recordId: String) {
+        val gameKey = currentGameKey() ?: return
+        val removed = ChannelStore.removeSavedQrAccount(context, gameKey, recordId)
+        if (!removed) return
+        val state = readState()
+        val pkg = state.currentGame?.spec?.packageName
+        if ((state.proxyMode as? ProxyTargetMode.SavedQr)?.recordId == recordId && pkg != null) {
+            MainPreferences.saveProxyMode(context, pkg, ProxyTargetMode.OfficialAndroid.id)
+            updateState { it.copy(proxyMode = ProxyTargetMode.OfficialAndroid) }
+        }
+        refreshChannelState()
+        syncRunningProxyTargetIfNeeded()
+        showMessage("已移除该条扫码缓存。", StatusTone.Neutral)
+    }
+
+    fun verifySavedQrAccount(recordId: String) {
+        val state = readState()
+        if (state.verifyingChannel != null || state.verifyingSavedQrId != null) return
+        val pkg = state.currentGame?.spec?.packageName ?: run {
+            showMessage("请先选择目标游戏。", StatusTone.Warning)
+            return
+        }
+        val target = state.savedQrAccounts.firstOrNull { it.id == recordId } ?: return
+        val gameKey = currentGameKey() ?: return
+        updateState { it.copy(verifyingSavedQrId = recordId) }
+        showMessage("正在检测并续期「${target.displayLabel}」...", StatusTone.Neutral)
+
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                SavedQrRenewal.verifyAndRefresh(context, pkg, gameKey, recordId)
+            }
+            if (readState().currentGame?.spec?.packageName != pkg) {
+                updateState { it.copy(verifyingSavedQrId = null) }
+                return@launch
+            }
+            updateState { it.copy(verifyingSavedQrId = null) }
+            refreshChannelState()
+            when (result) {
+                is ChannelVerifyResult.Valid -> {
+                    syncRunningProxyTargetIfNeeded()
+                    showMessage("「${target.displayLabel}」凭证有效，已滚动续期。", StatusTone.Success)
+                }
+                is ChannelVerifyResult.Expired -> {
+                    showMessage("「${target.displayLabel}」${result.message}。", StatusTone.Warning)
+                }
+                is ChannelVerifyResult.NetworkError -> {
+                    showMessage("「${target.displayLabel}」检测失败：${result.message}。", StatusTone.Warning)
+                }
+            }
+        }
     }
 
     fun verifyChannelSession(channel: ChannelType) {
